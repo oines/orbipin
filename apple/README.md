@@ -143,7 +143,11 @@ python3 -B apple/scripts/local_release.py 1.0 2 --upload
 
 ### 隐私与加密
 
-[隐私清单](OrbiPinShared/PrivacyInfo.xcprivacy)声明使用 UserDefaults 的原因，并列出与账号关联的数据。用户 ID 和产品交互用于 App 功能与分析，设备 ID、其他用户内容和其他诊断数据用于 App 功能。当前未声明跨应用跟踪。发布前还需按实际服务和第三方 SDK 在 App Store Connect 核对[隐私申报](https://developer.apple.com/app-store/app-privacy-details/)。
+[隐私清单](OrbiPinShared/PrivacyInfo.xcprivacy)声明使用 UserDefaults 的原因，并列出与账号关联的数据。用户 ID 和产品交互用于 App 功能与分析。设备 ID、其他用户内容、姓名、精准位置和其他诊断数据用于 App 功能。日程中可选的组织者和受邀人字段可能含姓名。当前未声明跨应用跟踪。发布前对照[申报草稿](store/privacy.md)和归档隐私报告核对 [App Store Connect 申报](https://developer.apple.com/app-store/app-privacy-details/)。
+
+iPhone 在预览时按需申请日历、提醒事项、闹钟和计时器或使用期间的精准定位权限。每个请求仍要用户确认才会修改本机数据或将结果经托管服务交给指定 Agent 或程序。定位请求只分享一次。设备在受文件保护、排除备份的目录暂存执行记录与待补交结果。回执确认后删除对应记录，过期记录在下次检查时清理。闹钟标题另存于本机，用于显示当前由 OrbiPin 安排的项目。
+
+服务端对请求输入和结果加密存储，通常从创建起约 24 小时后清理。程序写入卡片、状态或发给外部服务的数据有独立的可见范围和保留期限。详见[请求流程和访问范围](../docs/architecture.md#iphone-请求)。
 
 iOS App 仅使用系统提供的加密功能，`ITSAppUsesNonExemptEncryption` 设为 `false`。引入其他加密实现前请重新核对 [Apple 加密文档要求](https://developer.apple.com/help/app-store-connect/reference/app-information/export-compliance-documentation-for-encryption/)。
 

@@ -109,6 +109,11 @@ func (g guest) Log(message string, data any) error {
 	return err
 }
 
+func (g guest) Request(input map[string]any) error {
+	_, err := invoke[any](g, call{Op: "request", Fields: input})
+	return err
+}
+
 func (g guest) Notify(input map[string]any) error {
 	_, err := invoke[any](g, call{Op: "notify", Fields: input})
 	return err

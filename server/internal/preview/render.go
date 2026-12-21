@@ -67,7 +67,7 @@ func Write(directory string, surfaces []model.Surface, now time.Time, appearance
 				if target.Dark {
 					mode = "dark"
 				}
-				frames = append(frames, shot{Surface: i + 1, Target: target.Key, Appearance: mode, File: fmt.Sprintf("%02d-%s-%s.png", i+1, target.Key, mode), Width: 2 * target.W, Height: 2 * target.H})
+				frames = append(frames, shot{Surface: i + 1, Target: target.Key, Appearance: mode, File: fmt.Sprintf("%02d-%s-%s.png", i+1, target.Key, mode)})
 				labels = append(labels, target.Label)
 			}
 		}
@@ -96,6 +96,7 @@ func Write(directory string, surfaces []model.Surface, now time.Time, appearance
 			}
 		}
 		out := p.frame(target, f.Appearance == "dark")
+		f.Width, f.Height = out.Bounds().Dx(), out.Bounds().Dy()
 		f.Warnings = p.warnings
 		if err := save(filepath.Join(dir, f.File), out); err != nil {
 			return err

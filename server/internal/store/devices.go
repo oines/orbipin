@@ -104,6 +104,9 @@ func (s *Store) RevokeDevice(id string) error {
 	if _, err := tx.Exec(`UPDATE tokens SET revoked_at = ? WHERE device_id = ? AND revoked_at IS NULL`, now, id); err != nil {
 		return err
 	}
+	if err := s.invalidateDeviceRequests(tx, id); err != nil {
+		return err
+	}
 	if _, err := tx.Exec(`UPDATE live_activities SET ended_at = ?, push_token='' WHERE device_id = ? AND ended_at IS NULL`, now, id); err != nil {
 		return err
 	}

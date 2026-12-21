@@ -213,6 +213,8 @@ func (s *Store) SetDeviceAdmin(id string, admin bool) error {
 		if _, err = tx.Exec("DELETE FROM setup_codes WHERE recovery=0"); err != nil {
 			return err
 		}
+	} else if err = s.invalidateDeviceRequests(tx, id); err != nil {
+		return err
 	}
 	return tx.Commit()
 }

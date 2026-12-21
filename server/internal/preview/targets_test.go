@@ -91,7 +91,7 @@ func TestTargetIslandAndLockFallbacks(t *testing.T) {
 		t.Fatalf("bad compact island: %v", compact)
 	}
 	expanded := frames["islandExpandedBottom"].Root["children"].([]any)
-	if len(expanded) != 1 || expanded[0].(Node)["text"] != "Lock" {
+	if len(expanded) != 2 || expanded[1].(Node)["text"] != "Lock" {
 		t.Fatal("absent expanded regions must use the lock screen")
 	}
 }
@@ -109,7 +109,9 @@ func TestTargetExplicitRegions(t *testing.T) {
 		t.Fatal("explicit minimal should supply only the leading slot")
 	}
 	expanded := frames["islandExpandedBottom"].Root["children"].([]any)
-	if len(expanded) != 2 || expanded[1].(Node)["text"] != "Center" {
+	band := expanded[0].(Node)["children"].([]any)
+	column := band[1].(Node)["children"].([]any)
+	if len(expanded) != 1 || column[1].(Node)["text"] != "Center" {
 		t.Fatal("explicit regions must suppress root fallback")
 	}
 }

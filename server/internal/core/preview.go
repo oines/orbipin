@@ -27,6 +27,7 @@ type Preview struct {
 	State         map[string]any       `json:"state"`
 	HTTP          []PreviewResponse    `json:"http"`
 	Notifications []model.Notification `json:"-"`
+	Requests      []model.RequestInput `json:"-"`
 }
 type PreviewResponse struct {
 	URL     string            `json:"url"`
@@ -72,6 +73,7 @@ func (emptyPreview) ActiveSurfacesForProgram(string) ([]model.Surface, error) { 
 
 func (p *Preview) Run(ctx context.Context, program model.ProgramInput, now int64, logs io.Writer) ([]model.Surface, error) {
 	p.Notifications = nil
+	p.Requests = nil
 	if program.Source == nil {
 		return nil, errors.New("missing program source")
 	}
@@ -136,6 +138,9 @@ func (p *Preview) Run(ctx context.Context, program model.ProgramInput, now int64
 	}
 	switch kind {
 	case "manual", "webhook":
+	case "request.completed", "request.partial", "request.expired", "request.failed", "request.rejected", "request.cancelled":
+		payload["status"] = strings.TrimPrefix(kind, "request.")
+		kind = "request"
 	case "action":
 		id, _ := payload["actionId"].(string)
 		if strings.TrimSpace(id) == "" {
@@ -200,6 +205,7 @@ func (p *Preview) Run(ctx context.Context, program model.ProgramInput, now int64
 		}
 	}
 	p.Notifications = host.notifications
+	p.Requests = host.requests
 	return out, nil
 }
 

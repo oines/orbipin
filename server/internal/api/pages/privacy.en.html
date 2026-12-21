@@ -1,6 +1,6 @@
 {{template "head" .}}
-<time datetime="2026-12-21">Updated December 21, 2026</time>
-<p>OrbiPin runs your programs on a server and syncs them across devices on your account. A program can publish cards or send alerts. This policy covers the OrbiPin apps, widgets and hosted service.</p>
+<time datetime="2026-12-22">Updated December 22, 2026</time>
+<p>OrbiPin runs programs on a server, syncs cards across devices and sends requests from Agents or programs to your iPhone. This policy covers the OrbiPin apps, widgets and hosted service.</p>
 
 <p>The independent developer listed as the seller on OrbiPin’s App Store page operates this service and is responsible for handling your personal data. Contact {{.Contact}} about privacy or account security.</p>
 <p>You can explore examples before signing in. These previews use data bundled with the app. Browsing them creates no account, online program or push notification.</p>
@@ -12,6 +12,17 @@
 <h2>Programs and cards</h2>
 <p>We store program names, icons, descriptions, scripts, triggers, state and permissions, along with card content and display preferences. Scripts may save data returned by other services. Button parameters, webhook requests and run logs may also contain information you provide.</p>
 <p>We encrypt external API keys saved in Settings → Credentials. With your approval, the server can attach a key to HTTPS requests from the program to an approved domain. Changes to code or permissions require new approval. This protection does not cover secrets pasted into scripts, cards or subscription URLs.</p>
+
+<h2 id="requests">Reviewing iPhone requests</h2>
+<p>A connected Agent or a program with permission to make requests can submit an action, reason and parameters. Our server routes the request to one compatible iPhone. Its notification contains only a generic message and a request ID. Tap to review the sender and request. System permissions let OrbiPin prepare a preview on your phone. Each change or disclosure still needs your approval. Declining sends back only the decision. Dismiss the sheet to review it later.</p>
+<ul>
+  <li><strong>Calendar and Reminders.</strong> The app asks for full access as needed. You can share free time alone or select events, lists, reminders and fields. Records may include IDs, titles, times, locations, notes, links, alerts and the names of organizers and attendees. Consider other people’s privacy before sharing their details.</li>
+  <li><strong>Alarms and timers.</strong> On iOS 26 or later, requests can only manage items created by OrbiPin on that iPhone. You can share IDs, titles, times, repeat schedules and status.</li>
+  <li><strong>Precise location.</strong> When you open a location request, the app asks for location access while in use and, if needed, temporary full accuracy to show a map preview. Tapping Share precise location once sends a single latitude, longitude, horizontal accuracy and timestamp to the requester. OrbiPin does not continuously track your location in the background.</li>
+</ul>
+<p>The hosted service delivers your selection or the result of an action to the requesting Agent or the same version of the requesting program. Results may include record IDs, items that succeeded, failed or were skipped, and error information. An Agent may use a third-party AI provider. Depending on its permissions, a program can save results in its state, display them on cards or send them to external services. Other Agents in your workspace can also read those cards. Check the recipient and program permissions before approving.</p>
+<p>Our server encrypts request inputs and results in storage and can decrypt them during processing. We keep the action type, sender, target device, status and timestamps separately to route requests, verify results and prevent duplicates. Raw results stay out of shared run history by default. We normally clear request records in batches about 24 hours after creation. Separate copies saved by programs, published on cards or sent to other services follow their own retention rules.</p>
+<p>To prevent duplicate actions and retry sending results after a network interruption, the iPhone temporarily saves execution records and results in a protected folder excluded from backups. It removes a record after the server acknowledges the result and clears expired records at the next check. The phone also keeps local labels to display alarms and timers scheduled by OrbiPin.</p>
 
 <h2>Where and why we process data</h2>
 <p>When you sign in, OrbiPin runs programs and stores your workspace and database backups on Akamai Cloud servers in Los Angeles, United States. Requests may pass through Cloudflare and Apple infrastructure in other countries. Your chosen Agents and external services may also process data elsewhere. Local protections may differ from your own. Contact us for information about applicable transfer safeguards.</p>
@@ -30,6 +41,7 @@
 <p>During beta testing, Apple shares usage information, crash reports and submitted feedback with the developer through TestFlight. These can include contact information, device details and screenshots. We use them to investigate issues. See <a href="https://www.apple.com/legal/privacy/data/en/test-flight/">TestFlight &amp; Privacy</a>.</p>
 
 <h2 id="delete">Control access and delete your account</h2>
+<p>You can change Calendar, Reminders, alarm, timer and location permissions in iPhone Settings. Revoking an Agent removes the requests it made directly. Disabling or deleting a program invalidates its pending requests. These actions and deleting your OrbiPin account do not undo saved Calendar or Reminders changes or recall data already sent to external services.</p>
 <p>In Settings, you can revoke an Agent, remove a device or delete credentials. Revoking an Agent or hiding a card leaves existing programs running. Open Programs to disable a program or permanently delete it and all its cards. You can delete standalone cards separately.</p>
 <p>To <strong>delete your account</strong>, open Settings → Delete Account in OrbiPin. Confirm with the same Apple Account. The server deletes your workspace, programs, cards, credentials and associated records. Devices and Agents lose access. You can also review Sign in with Apple in your Apple Account settings.</p>
 <p>Offline devices may temporarily retain cached content. Previously generated aggregate reports stay unchanged. System logs rotate. The server ordinarily keeps encrypted database backups for about three days. External services manage information they already received. Apple and GitHub separately manage TestFlight feedback and public posts.</p>

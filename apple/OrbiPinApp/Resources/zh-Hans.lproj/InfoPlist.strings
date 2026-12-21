@@ -1,0 +1,6 @@
+"NSLocationWhenInUseUsageDescription" = "在地图上预览你的精准位置。只有你确认后，OrbiPin 才会向请求方分享这一次位置。";
+"NSLocationTemporaryUsageDescriptionDictionary.ShareOnce" = "在地图上预览本次请求的精准位置，供你决定是否分享。";
+"NSCalendarsFullAccessUsageDescription" = "预览日程，分享你选中的内容，或按你的确认修改日程。";
+"NSCalendarsWriteOnlyAccessUsageDescription" = "把你确认的日程添加到日历。";
+"NSRemindersFullAccessUsageDescription" = "预览提醒事项，分享你选中的内容，或按你的确认修改提醒事项和清单。";
+"NSAlarmKitUsageDescription" = "在这台设备上设置你确认的闹钟和计时器，静音或开启专注模式时也能响铃。";

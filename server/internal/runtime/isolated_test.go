@@ -152,3 +152,18 @@ func TestIsolatedDeadline(t *testing.T) {
 		}
 	}
 }
+
+func (h *probeHost) Request(fields map[string]any) error { h.value = fields["type"]; return nil }
+
+func TestIsolatedDeviceRequest(t *testing.T) {
+	h := &probeHost{}
+	err := isolatedFixture(t).Run(t.Context(), RunSpec{Source: `export function run(){orbipin.request({key:"loc",type:"location.get",reason:"Nearby cafés"})}`}, h)
+	if err != nil || h.value != "location.get" {
+		t.Fatalf("request RPC: %v %+v", err, h)
+	}
+	for _, c := range []call{{Op: "request"}, {Op: "request", Key: "wrong", Fields: map[string]any{}}} {
+		if _, err := c.dispatch(t.Context(), h); !errors.Is(err, sandbox.ErrProtocol) {
+			t.Fatal("malformed device RPC accepted")
+		}
+	}
+}

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>NSLocationWhenInUseUsageDescription</key>
+    <string>Preview your precise location on the map. OrbiPin shares it once with the request sender only if you confirm.</string>
+    <key>NSLocationTemporaryUsageDescriptionDictionary</key>
+    <dict>
+        <key>ShareOnce</key>
+        <string>Show your precise location for this request so you can decide whether to share it.</string>
+    </dict>
+    <key>NSCalendarsFullAccessUsageDescription</key>
+    <string>Find events to preview, share your selection, or change the events you confirm.</string>
+    <key>NSCalendarsWriteOnlyAccessUsageDescription</key>
+    <string>Save the events you approve in Calendar.</string>
+    <key>NSRemindersFullAccessUsageDescription</key>
+    <string>Preview reminders, share your selection, or change the reminders and lists you confirm.</string>
+    <key>NSAlarmKitUsageDescription</key>
+    <string>Set alarms and timers you approve on this device, even when it is silent or a Focus is on.</string>
+</dict>
+</plist>

@@ -6,6 +6,9 @@ struct ProgramLibrary: View {
     @ObservedObject var session: DeviceSession
     let disconnect: () async -> Void
     @Binding var pendingSurfaceID: String?
+    #if os(iOS)
+    @EnvironmentObject private var requests: RequestInbox
+    #endif
 
     private enum Route: Hashable {
         case settings
@@ -30,6 +33,9 @@ struct ProgramLibrary: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     if interrupted { warning }
+                    #if os(iOS)
+                    RequestQueue()
+                    #endif
                     library
                 }
                 .padding(.horizontal, 18)
@@ -171,6 +177,9 @@ struct ProgramLibrary: View {
 
     private func refresh() async {
         await session.refresh()
+        #if os(iOS)
+        await requests.refresh()
+        #endif
         await loadPrograms()
     }
 

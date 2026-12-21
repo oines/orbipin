@@ -17,7 +17,7 @@ import (
 
 type executionStore interface {
 	LoadExecution(model.Job) (store.ExecutionProgram, error)
-	CommitExecution(model.Job, string, store.StateChanges, []store.SurfaceChange, ...model.Notification) error
+	CommitExecutionWithRequests(model.Job, string, store.StateChanges, []store.SurfaceChange, []model.RequestInput, ...model.Notification) error
 	FailAttempt(model.Job, int64, string) error
 	SkipAttempt(model.Job, string) error
 }
@@ -27,15 +27,16 @@ type scriptRunner interface {
 }
 
 type executor struct {
-	workspace     string
-	jobs          executionStore
-	runner        scriptRunner
-	newHost       func(model.Job, store.ExecutionProgram) *programHost
-	afterSurfaces func([]store.SurfaceChange, string)
-	wakeDelivery  func()
-	record        func(model.Event) model.Event
-	now           func() int64
-	timeout       time.Duration
+	workspace       string
+	jobs            executionStore
+	runner          scriptRunner
+	newHost         func(model.Job, store.ExecutionProgram) *programHost
+	requestsChanged func()
+	afterSurfaces   func([]store.SurfaceChange, string)
+	wakeDelivery    func()
+	record          func(model.Event) model.Event
+	now             func() int64
+	timeout         time.Duration
 }
 
 func (s *Service) runTimeout() time.Duration {
@@ -51,7 +52,7 @@ func (s *Service) ExecuteJob(ctx context.Context, job model.Job) error {
 	e := executor{
 		workspace: s.Store.WorkspaceID(),
 		jobs:      s.Store, runner: s.Runtime, newHost: s.newProgramHost,
-		afterSurfaces: s.afterSurfaces, wakeDelivery: s.wakeDelivery, record: s.recordEvent, now: s.now, timeout: s.runTimeout(),
+		requestsChanged: s.RequestsChanged, afterSurfaces: s.afterSurfaces, wakeDelivery: s.wakeDelivery, record: s.recordEvent, now: s.now, timeout: s.runTimeout(),
 	}
 	err := e.execute(ctx, job)
 	// A newer lease or deletion already settled this attempt's ownership.
@@ -110,14 +111,17 @@ func (e executor) execute(ctx context.Context, job model.Job) error {
 	}
 
 	changes := host.surfaces.Changes()
-	if err := e.jobs.CommitExecution(job, program.VersionID, host.changes, changes, host.notifications...); err != nil {
+	if err := e.jobs.CommitExecutionWithRequests(job, program.VersionID, host.changes, changes, host.requests, host.notifications...); err != nil {
 		return e.handleError(job, err, host.externalWrite, duration)
 	}
 	if len(changes) > 0 && planned > 0 {
 		opsmetrics.Local.Publish(e.now() - planned)
 	}
 	e.afterSurfaces(changes, job.ID)
-	if len(changes) == 0 && len(host.notifications) > 0 && e.wakeDelivery != nil {
+	if len(host.requests) > 0 && e.requestsChanged != nil {
+		e.requestsChanged()
+	}
+	if len(changes) == 0 && (len(host.notifications) > 0 || len(host.requests) > 0) && e.wakeDelivery != nil {
 		e.wakeDelivery()
 	}
 	e.record(model.Event{
@@ -169,9 +173,14 @@ func jobInput(job model.Job, now int64) (map[string]any, error) {
 		}
 		payload = map[string]any{"scheduledAtMs": payload["scheduledAtMs"]}
 	}
+	eventType := job.Kind
+	if job.Kind == "request" {
+		status, _ := payload["status"].(string)
+		eventType = "request." + status
+	}
 	return map[string]any{
 		"trigger": trigger,
-		"event":   map[string]any{"id": job.ID, "type": job.Kind, "payload": payload},
+		"event":   map[string]any{"id": job.ID, "type": eventType, "payload": payload},
 		"jobId":   job.ID, "now": model.FormatMs(now),
 	}, nil
 }
@@ -196,6 +205,9 @@ func (e executor) handleError(job model.Job, cause error, externalWrite bool, du
 	}
 
 	reason := strings.TrimSpace(cause.Error())
+	if job.Kind == "request" {
+		reason = "device request callback failed"
+	}
 	if externalWrite {
 		reason = "external write may have succeeded, automatic retry disabled: " + reason
 	}
@@ -214,7 +226,7 @@ func (e executor) handleError(job model.Job, cause error, externalWrite bool, du
 		opsmetrics.Local.Limit()
 		data["code"] = "notification_limit"
 	}
-	quotaExceeded := notificationLimit || widgetLimit || errors.Is(cause, store.ErrSurfaceLimit) || errors.Is(cause, store.ErrStateKeys) || errors.Is(cause, store.ErrStateBytes)
+	quotaExceeded := errors.Is(cause, store.ErrRequestLimit) || errors.Is(cause, store.ErrRequestDevice) || notificationLimit || widgetLimit || errors.Is(cause, store.ErrSurfaceLimit) || errors.Is(cause, store.ErrStateKeys) || errors.Is(cause, store.ErrStateBytes)
 	if !externalWrite && !quotaExceeded && job.Attempts < job.MaxAttempts {
 		backoff := min(int64(30_000), int64(1000)<<min(5, max(0, job.Attempts-1)))
 		nextRun = e.now() + backoff

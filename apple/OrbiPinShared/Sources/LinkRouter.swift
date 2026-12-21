@@ -17,6 +17,8 @@ final class LinkRouter: ObservableObject {
     private(set) var failureMessage: LocalizedStringKey = "links.failed"
     private var pending: URL?
     private var pendingActions: [Action] = []
+    private var notificationLinks: [URL] = []
+    private var sceneIsActive = false
     private var lastAttempt = UUID()
     private let launch: Open
 
@@ -37,10 +39,31 @@ final class LinkRouter: ObservableObject {
     }
 
     func activate() {
+        sceneIsActive = true
+        openNextNotification()
         let actions = pendingActions
         pendingActions.removeAll()
         for action in actions { runAction(action) }
         if let pending { open(pending) }
+    }
+
+    func deactivate() { sceneIsActive = false }
+
+    /// A notification may arrive through either delegate before the first
+    /// SwiftUI window exists. Leave UIKit's callback and wait for the scene
+    /// itself, including when the app was running headlessly for ActivityKit.
+    func receiveNotification(_ url: URL) {
+        notificationLinks.append(url)
+        openNextNotification()
+    }
+
+    private func openNextNotification() {
+        guard sceneIsActive, !notificationLinks.isEmpty else { return }
+        Task { @MainActor [weak self] in
+            guard let self, self.sceneIsActive, !self.notificationLinks.isEmpty else { return }
+            let first = self.notificationLinks.removeFirst()
+            self.open(first)
+        }
     }
 
     func runAction(active: Bool = true, _ action: @escaping Action) {

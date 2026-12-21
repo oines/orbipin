@@ -7,10 +7,37 @@ extension EnvironmentValues {
     @Entry var orbiPreview = false
 }
 
+/// WidgetKit owns the outer mask. Keep the same content rectangle in the
+/// extension and previews; a short Dynamic Island has near-semicircular ends.
+public enum OrbiActivityLayout {
+    public static let expandedHorizontal: CGFloat = 32
+    public static let expandedVertical: CGFloat = 16
+    public static let lockHorizontal: CGFloat = 16
+    public static let lockVertical: CGFloat = 12
+    static let expandedCenter: CGFloat = 134
+    static let cameraHeight: CGFloat = 22
+}
+
 /// Shared point sizes and layout for in-app previews and offline snapshots.
 public struct PreviewSize {
     public let variant: ViewVariant
     public let width, height, radius, padding: CGFloat
+
+    var horizontal: CGFloat {
+        switch variant {
+        case .islandExpandedBottom: OrbiActivityLayout.expandedHorizontal
+        case .lockScreen: OrbiActivityLayout.lockHorizontal
+        default: padding
+        }
+    }
+
+    var minimumHeight: CGFloat {
+        switch variant {
+        case .islandExpandedBottom: 100
+        case .lockScreen: 64
+        default: height
+        }
+    }
 
     init(_ variant: ViewVariant, _ width: CGFloat, _ height: CGFloat, radius: CGFloat, padding: CGFloat) {
         self.variant = variant
@@ -59,17 +86,17 @@ public enum PreviewFamily: String, CaseIterable {
             ]
         case .accessory:
             [
-                PreviewSize(.lockScreenCircular, 80, 80, radius: 40, padding: 7),
+                PreviewSize(.lockScreenCircular, 80, 80, radius: 40, padding: 12),
                 PreviewSize(.lockScreenRectangular, 170, 78, radius: 15, padding: 8),
                 PreviewSize(.lockScreenInline, 288, 36, radius: 18, padding: 6),
             ]
         case .activity:
-            [PreviewSize(.lockScreen, 360, 160, radius: 24, padding: 14)]
+            [PreviewSize(.lockScreen, 360, 160, radius: 24, padding: OrbiActivityLayout.lockVertical)]
         case .island:
             [
                 PreviewSize(.islandMinimal, 42, 42, radius: 21, padding: 7),
                 PreviewSize(.islandCompactLeading, 286, 40, radius: 20, padding: 8),
-                PreviewSize(.islandExpandedBottom, 366, 178, radius: 36, padding: 16),
+                PreviewSize(.islandExpandedBottom, 366, 160, radius: 50, padding: OrbiActivityLayout.expandedVertical),
             ]
         case .menu:
             [PreviewSize(.menuBar, 310, 32, radius: 7, padding: 4)]
@@ -95,8 +122,11 @@ public struct PreviewFrame: View {
 
     public var body: some View {
         content
-            .padding(size.padding)
-            .frame(width: size.width, height: size.height)
+            .padding(.horizontal, size.horizontal)
+            .padding(.vertical, size.padding)
+            .frame(width: size.width)
+            .frame(minHeight: size.minimumHeight, maxHeight: size.height)
+            .fixedSize(horizontal: false, vertical: true)
             .background(family == .island ? Color.black : OrbiPalette.cardBackground)
             .clipShape(RoundedRectangle(cornerRadius: size.radius, style: .continuous))
             .environment(\.colorScheme, family == .island ? .dark : colorScheme)
@@ -113,6 +143,7 @@ public struct PreviewFrame: View {
         case .lockScreenInline:
             OrbiPinInlineView(document: surface.view, fallbackText: surface.title)
                 .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
         case .islandCompactLeading:
             HStack(spacing: 0) {
                 render(.islandCompactLeading).frame(maxWidth: .infinity, alignment: .leading)
@@ -120,21 +151,36 @@ public struct PreviewFrame: View {
                 render(.islandCompactTrailing).frame(maxWidth: .infinity, alignment: .trailing)
             }
         case .islandExpandedBottom:
-            VStack(spacing: 8) {
-                if surface.view.variants?.islandExpandedLeading != nil || surface.view.variants?.islandExpandedTrailing != nil {
-                    HStack {
-                        render(.islandExpandedLeading)
-                        Spacer(minLength: 8)
-                        render(.islandExpandedTrailing)
+            VStack(spacing: 4) {
+                // The side slots flank the camera; center starts below it.
+                // They share a band instead of stacking three full-width rows.
+                ZStack(alignment: .top) {
+                    if surface.view.variants?.islandExpandedLeading != nil || surface.view.variants?.islandExpandedTrailing != nil {
+                        HStack(alignment: .top, spacing: 0) {
+                            render(.islandExpandedLeading)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            Color.clear.frame(width: OrbiActivityLayout.expandedCenter, height: 0)
+                            render(.islandExpandedTrailing)
+                                .frame(maxWidth: .infinity, alignment: .trailing)
+                        }
+                    }
+                    if surface.view.variants?.islandExpandedCenter != nil {
+                        render(.islandExpandedCenter)
+                            .frame(maxWidth: OrbiActivityLayout.expandedCenter)
+                            .padding(.top, OrbiActivityLayout.cameraHeight)
                     }
                 }
-                render(.islandExpandedCenter)
-                render(.islandExpandedBottom)
+                .frame(minHeight: OrbiActivityLayout.cameraHeight, alignment: .top)
+                if surface.view.node(for: .islandExpandedBottom) != nil {
+                    render(.islandExpandedBottom)
+                }
             }
         case .menuBar where surface.view.variants?.menuBar == nil:
             Label(String(card.title.prefix(18)),
                   systemImage: OrbiSymbol.name(surface.cardSymbol, fallback: "rectangle.stack"))
                 .lineLimit(1)
+        case .lockScreen:
+            render(.lockScreen)
         case .islandMinimal, .lockScreenCircular, .menuBar:
             render(size.variant)
         default:

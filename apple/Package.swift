@@ -11,7 +11,7 @@ let package = Package(
             name: "OrbiPinCore", path: "OrbiPinCore/Sources",
             exclude: [
                 "ActivityAttributes.swift", "ActivityRegistrations.swift", "AppleAccount.swift",
-                "AutomationClient.swift", "CredentialKeychain.swift", "DeviceSession.swift",
+                "AutomationClient.swift", "CredentialKeychain.swift", "DeviceRequests.swift", "DeviceSession.swift",
                 "ImageCache.swift", "ManagementClient.swift", "ManagementModels.swift",
                 "OrbiPinActionRunner.swift", "OrbiPinClient.swift", "OrbiPinError.swift",
                 "OrbiPinWebSocket.swift", "ScheduleDescription.swift", "ServerMessage.swift",

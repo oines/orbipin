@@ -204,6 +204,11 @@ func (s *Store) UpdateProgram(id string, d UpdateProgramData) (*model.ProgramDet
 			return nil, err
 		}
 	}
+	if changed || !enabled {
+		if err := tx.invalidateProgramRequests(id); err != nil {
+			return nil, err
+		}
+	}
 	if changed || !enabled || d.Triggers != nil {
 		if err := tx.invalidateNotificationActions(id, changed || !enabled); err != nil {
 			return nil, err
@@ -226,7 +231,7 @@ func permissionsEqual(a, b model.Permissions) bool {
 	slices.Sort(b.HTTP)
 	slices.Sort(a.Secrets)
 	slices.Sort(b.Secrets)
-	return a.State == b.State && a.Surfaces == b.Surfaces && a.Notifications == b.Notifications &&
+	return a.State == b.State && a.Surfaces == b.Surfaces && a.Notifications == b.Notifications && a.Requests == b.Requests &&
 		slices.Equal(a.HTTP, b.HTTP) && slices.Equal(a.Secrets, b.Secrets)
 }
 

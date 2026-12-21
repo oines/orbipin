@@ -163,7 +163,12 @@ func (s *Store) ListTokens() ([]model.TokenMeta, error) {
 }
 
 func (s *Store) RevokeToken(id string) error {
-	res, err := s.db.Exec(`UPDATE tokens SET revoked_at = ? WHERE id = ? AND kind = 'agent' AND revoked_at IS NULL`, model.NowMs(), id)
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	res, err := tx.Exec(`UPDATE tokens SET revoked_at = ? WHERE id = ? AND kind = 'agent' AND revoked_at IS NULL`, model.NowMs(), id)
 	if err != nil {
 		return err
 	}
@@ -171,7 +176,10 @@ func (s *Store) RevokeToken(id string) error {
 	if n == 0 {
 		return sql.ErrNoRows
 	}
-	return nil
+	if _, err = tx.Exec("DELETE FROM apple_requests WHERE agent_id=?", id); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s *Store) TouchAgent(id string) error {

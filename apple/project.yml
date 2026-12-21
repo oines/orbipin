@@ -80,6 +80,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.orbipin.app
         PRODUCT_NAME: OrbiPin
         CODE_SIGN_ENTITLEMENTS: OrbiPinApp/OrbiPinApp.entitlements
+        INFOPLIST_FILE: OrbiPinApp/Info.plist
         PROVISIONING_PROFILE_SPECIFIER: "$(ORBIPIN_APP_PROFILE)"
         GENERATE_INFOPLIST_FILE: YES
         DEVELOPMENT_LANGUAGE: en

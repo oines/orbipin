@@ -54,6 +54,21 @@ func TestPublicInformationPages(t *testing.T) {
 			if tc.path == "/privacy" && !strings.Contains(body, "Akamai Cloud") {
 				t.Error("missing hosting disclosure")
 			}
+			// Both public pages explain when a one-time disclosure happens.
+			requestTerms := []string{"Share precise location once", "iOS 26", "iPhone"}
+			if tc.lang == "zh-Hans" {
+				requestTerms[0] = "分享一次精准位置"
+			}
+			if strings.HasPrefix(tc.path, "/privacy") {
+				requestTerms = append(requestTerms, `id="requests"`, "24", "AI")
+			} else {
+				requestTerms = append(requestTerms, "#requests")
+			}
+			for _, term := range requestTerms {
+				if !strings.Contains(body, term) {
+					t.Errorf("missing device request disclosure %q", term)
+				}
+			}
 			if strings.HasPrefix(tc.path, "/support") {
 				entryPoints := []string{"Explore Examples", "Example Programs", "Connect an Agent", "Allow and Create Prompt", "Copy Creation Prompt", "Settings → Agents"}
 				if tc.lang == "zh-Hans" {

@@ -427,3 +427,44 @@ final class ManagementClientTests: XCTestCase {
         }
     }
 }
+
+extension ManagementClientTests {
+    func testRequestsAreLookedUpClaimedAndResolvedOnlyWithManagementProof() async throws {
+        let id = UUID().uuidString.lowercased()
+        let claim = UUID().uuidString.lowercased()
+        func item(_ status: String) -> String {
+            #"{"id":"\#(id)","type":"timer.start","source":"CI","sourceType":"program","status":"\#(status)","reason":"tea","expiresAt":"2099-12-22T08:00:00Z","params":{"durationSeconds":60}}"#
+        }
+        let result = DeviceReceipt(claimId: claim, status: "completed", data: .object(["id": .string("local")]))
+        let api = try client([
+            Exchange("POST", "device/requests/register",
+                     body: #"{"version":1,"kinds":["timer.start"]}"#, status: 204),
+            Exchange("GET", "device/requests", response: #"{"requests":[\#(item("pending"))]}"#),
+            Exchange("GET", "device/requests/" + id, response: item("pending")),
+            Exchange("POST", "device/requests/" + id + "/claim", body: #"{"claimId":"\#(claim)"}"#, response: item("executing")),
+            Exchange("POST", "device/requests/" + id + "/result",
+                     body: #"{"claimId":"\#(claim)","status":"completed","data":{"id":"local"}}"#, response: item("completed"))
+        ])
+        do {
+            _ = try await api.deviceRequest(id: "../other")
+            XCTFail("unsafe request identifier")
+        } catch OrbiPinError.invalidURL {}
+        try await api.registerRequests(kinds: ["timer.start"])
+        let list = try await api.pendingRequests()
+        let request = try await api.deviceRequest(id: id)
+        XCTAssertTrue(request.isPending)
+        XCTAssertEqual(list, [request])
+        let claimed = try await api.claimRequest(id: id, claimId: claim)
+        XCTAssertEqual(claimed.status, "executing")
+        XCTAssertFalse(claimed.isPending)
+        let resolved = try await api.resolveRequest(id: id, receipt: result)
+        XCTAssertEqual(resolved.status, "completed")
+    }
+
+    func testRequestPermissionIsVisibleWithoutOtherPermissionsAndOptionalOnOldVersions() throws {
+        XCTAssertFalse(try JSONDecoder().decode(CardPermissions.self, from: Data(#"{"requests":true}"#.utf8)).isEmpty)
+        XCTAssertTrue(try JSONDecoder().decode(CardPermissions.self, from: Data("{}".utf8)).isEmpty)
+        XCTAssertEqual(try JSONDecoder().decode(ServerMessage.self, from: Data(#"{"type":"requests.changed"}"#.utf8)),
+                       .requestsChanged)
+    }
+}

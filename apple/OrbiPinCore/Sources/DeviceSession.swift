@@ -23,6 +23,7 @@ public final class DeviceSession: ObservableObject {
 
     public var onSurfacesReplaced: (([Surface]) -> Void)?
     public var onRevoked: (() -> Void)?
+    public var onRequestsChanged: (() -> Void)?
 
     private let socket = OrbiPinWebSocket()
     private let credentials: CredentialStore
@@ -305,6 +306,8 @@ public final class DeviceSession: ObservableObject {
         case .cardsChanged:
             NotificationCenter.default.post(name: .orbiProgramsChanged, object: self)
             Task { await refresh() }
+        case .requestsChanged:
+            onRequestsChanged?()
         }
     }
 }

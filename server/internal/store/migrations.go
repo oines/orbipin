@@ -8,6 +8,9 @@ import (
 //go:embed sqlite_notifications.sql
 var sqliteNotifications string
 
+//go:embed sqlite_requests.sql
+var sqliteRequests string
+
 // Version zero is the original schema, including databases created before cards.
 // Keep schema changes and the migration marker atomic even on an interrupted boot.
 func (s *Store) upgrade() error {
@@ -54,6 +57,9 @@ func (s *Store) upgrade() error {
 	}
 	if _, err = tx.Exec(sqliteNotifications); err != nil {
 		return fmt.Errorf("install notification outbox: %w", err)
+	}
+	if _, err = tx.Exec(sqliteRequests); err != nil {
+		return fmt.Errorf("install device requests: %w", err)
 	}
 	for _, col := range []string{"tap_url", "tap_trigger", "tap_params", "tap_state"} {
 		var present bool

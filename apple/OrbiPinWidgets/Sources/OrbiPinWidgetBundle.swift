@@ -30,6 +30,9 @@ private struct PushBundle: WidgetBundle {
     var body: some Widget {
         PushWidget()
         OrbiPinLiveActivityWidget()
+        #if canImport(AlarmKit)
+        AlarmCountdownWidget()
+        #endif
     }
 }
 

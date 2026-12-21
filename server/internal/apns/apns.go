@@ -295,6 +295,15 @@ func AlertPayloadWithAction(title, body string, id uuid.UUID) ([]byte, error) {
 	return alertPayload(title, body, map[string]string{"notificationId": id.String()})
 }
 
+// RequestPayload never puts an agent's content, a calendar title, or an
+// execution capability on the lock screen.
+func RequestPayload(id uuid.UUID) ([]byte, error) {
+	if id == uuid.Nil {
+		return nil, errors.New("missing request reference")
+	}
+	return alertPayload("OrbiPin", "有新的请求，轻点查看并处理。", map[string]string{"requestId": id.String()})
+}
+
 func alertPayload(title, body string, tap map[string]string) ([]byte, error) {
 	payload := map[string]any{"aps": map[string]any{
 		"alert": alertText{Title: title, Body: body},

@@ -1,0 +1,15 @@
+"unsupported" = "当前设备不支持这项操作。";
+"permissions" = "请在设置中允许 OrbiPin 访问后重试。";
+"invalid" = "请检查请求内容后重试。";
+"missing" = "原项目已失效，请重新查询。";
+"readOnly" = "这个日历或清单不允许此项修改。";
+"conflict" = "内容已改变，请重新查看后再操作。";
+"save" = "设备无法确认执行结果，重试前请先核对。";
+"reschedule" = "原闹钟未能取消，请先核对新旧闹钟。";
+"invalidState" = "闹钟或计时器的状态已变化，请重新查看。";
+"timer" = "计时器";
+"alarm" = "闹钟";
+"stop" = "停止";
+"pause" = "暂停";
+"resume" = "继续";
+"snooze" = "稍后提醒";

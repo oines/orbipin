@@ -1,0 +1,15 @@
+"unsupported" = "This action is unavailable on this device.";
+"permissions" = "Allow OrbiPin access in Settings and try again.";
+"invalid" = "Check the request details and try again.";
+"missing" = "The original item is no longer available. Run a new query.";
+"readOnly" = "This calendar or list does not allow the requested change.";
+"conflict" = "This item changed. Review it again before continuing.";
+"save" = "The device could not confirm the result. Check the original app before retrying.";
+"reschedule" = "The original alarm could not be canceled. Check both alarms before making further changes.";
+"invalidState" = "This alarm or timer has changed. Check its current state.";
+"timer" = "Timer";
+"alarm" = "Alarm";
+"stop" = "Stop";
+"pause" = "Pause";
+"resume" = "Resume";
+"snooze" = "Snooze";

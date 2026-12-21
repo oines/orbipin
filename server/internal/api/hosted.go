@@ -85,6 +85,7 @@ func (h *Hosted) routes() {
 	m.HandleFunc("/api/v1/pairing-codes", notFound)
 
 	agentOnly := []string{"agent"}
+	h.requestRoutes(agentOnly)
 	deviceOnly := []string{"device"}
 	adminOrDevice := []string{"admin", "device"}
 

@@ -7,6 +7,7 @@ struct NotificationTap: Sendable {
     enum Target: Equatable, Sendable {
         case url(URL)
         case notification(UUID)
+        case request(UUID)
     }
 
     let id: String
@@ -25,10 +26,11 @@ struct NotificationTap: Sendable {
               let tap = details["onTap"] as? [String: Any], tap.count == 1 else { return nil }
         if let raw = tap["url"] as? String, let url = WidgetLinks.destination(raw) {
             target = .url(url)
-        } else if let raw = tap["notificationId"] as? String, raw != "00000000-0000-0000-0000-000000000000",
+        } else if let raw = (tap["notificationId"] ?? tap["requestId"]) as? String,
+                  raw != "00000000-0000-0000-0000-000000000000",
                   let uuid = UUID(uuidString: raw),
                   uuid.uuidString.lowercased() == raw.lowercased() {
-            target = .notification(uuid)
+            target = tap["requestId"] == nil ? .notification(uuid) : .request(uuid)
         } else {
             return nil
         }
@@ -43,11 +45,13 @@ struct NotificationTapHandler {
     private var recent: [String] = []
 
     mutating func handle(_ tap: NotificationTap, active: Bool, links: LinkRouter,
+                         openRequest: @escaping @MainActor (UUID) -> Void = { _ in },
                          submit: @escaping @MainActor (UUID) async throws -> Void) {
         let key: String
         switch tap.target {
         case .url: key = "request/" + tap.id
         case .notification(let uuid): key = "notification/" + uuid.uuidString
+        case .request(let uuid): key = "requestID/" + uuid.uuidString
         }
         guard !recent.contains(key) else { return }
         if recent.count == 32 { recent.removeFirst() }
@@ -55,9 +59,11 @@ struct NotificationTapHandler {
 
         switch tap.target {
         case .url(let url):
-            links.receive(url, active: active)
+            links.receiveNotification(url)
         case .notification(let uuid):
             links.runAction(active: active) { try await submit(uuid) }
+        case .request(let uuid):
+            openRequest(uuid)
         }
     }
 }

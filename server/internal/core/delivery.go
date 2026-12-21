@@ -84,6 +84,7 @@ func (s *Service) RunDelivery(ctx context.Context) {
 func (d *dispatcher) drain(ctx context.Context) {
 	d.drainMu.Lock()
 	defer d.drainMu.Unlock()
+	d.drainRequests(ctx)
 	d.drainNotifications(ctx)
 	for i := 0; i < 100 && ctx.Err() == nil; i++ {
 		now := model.NowMs()

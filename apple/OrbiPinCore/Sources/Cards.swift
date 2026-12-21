@@ -6,10 +6,11 @@ public struct CardPermissions: Codable, Equatable, Hashable, Sendable {
     public let state: Bool?
     public let surfaces: Bool?
     public let notifications: Bool?
+    public let requests: Bool?
     public let secrets: [String]?
 
     public var isEmpty: Bool {
-        state != true && surfaces != true && notifications != true &&
+        state != true && surfaces != true && notifications != true && requests != true &&
             http?.isEmpty != false && secrets?.isEmpty != false
     }
 }

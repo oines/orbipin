@@ -66,3 +66,42 @@ func TestOfflineFrames(t *testing.T) {
 		t.Fatal("missing font license")
 	}
 }
+
+// Regression: a short CI island lost both ends of its footer on-device.
+// Check actual drawn glyphs rather than only the configured corner radius.
+func TestExpandedIslandInsetAndIntrinsicHeight(t *testing.T) {
+	frames := targetSet(t, `{"version":2,"root":{"type":"text","text":"CI"},"variants":{
+		"islandExpandedLeading":{"type":"symbol","name":"clock"},
+		"islandExpandedTrailing":{"type":"text","text":"6:53","style":"caption"},
+		"islandExpandedCenter":{"type":"text","text":"CI","style":"subheadline"},
+		"islandExpandedBottom":{"type":"hstack","children":[
+			{"type":"text","text":"运行中","style":"caption","color":"brand"},
+			{"type":"spacer"},{"type":"text","text":"oines/orbipin","style":"caption"}]}}}`, "live_activity")
+	p, err := newPainter(time.Unix(0, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.close()
+	island := p.frame(frames["islandExpandedBottom"], true)
+	w, h := island.Bounds().Dx(), island.Bounds().Dy()
+	if w != 732 || h < 200 || h > 232 || island.RGBAAt(15, 38).A != 0 {
+		t.Fatalf("unexpected short island mask: %dx%d", w, h)
+	}
+	left, right := w, 0
+	for y := h - 68; y < h; y++ {
+		for x := range w {
+			pixel := island.RGBAAt(x, y)
+			if pixel.G > 80 && pixel.A != 0 {
+				left = min(left, x)
+				right = max(right, x)
+			}
+		}
+	}
+	if left < 64 || left > 80 || right < w-80 || right >= w-64 {
+		t.Fatalf("footer not inside the island's safe rectangle: %d...%d", left, right)
+	}
+	lock := p.frame(frames["lockScreen"], true)
+	if lock.Bounds().Dy() != 128 {
+		t.Fatalf("a single-line lock screen activity expanded to %d", lock.Bounds().Dy())
+	}
+}

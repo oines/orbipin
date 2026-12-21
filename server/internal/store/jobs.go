@@ -194,7 +194,20 @@ func (s *Store) ClaimDueJobs(nowMs int64, leaseMs int64, limit int) ([]model.Job
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+	claimed := jobs[:0]
 	for i := range jobs {
+		if jobs[i].Kind == "request" {
+			err := s.requestCallback(tx, &jobs[i])
+			if errors.Is(err, ErrRequestUnavailable) {
+				if _, err := tx.Exec("UPDATE jobs SET status='skipped',lease_until=NULL,updated_at=? WHERE id=?", nowMs, jobs[i].ID); err != nil {
+					return nil, err
+				}
+				continue
+			}
+			if err != nil {
+				return nil, err
+			}
+		}
 		lease := nowMs + leaseMs
 		if _, err := tx.Exec(`UPDATE jobs SET status = 'running', attempts = attempts + 1, lease_until = ?, updated_at = ? WHERE id = ?`, lease, nowMs, jobs[i].ID); err != nil {
 			return nil, err
@@ -202,9 +215,10 @@ func (s *Store) ClaimDueJobs(nowMs int64, leaseMs int64, limit int) ([]model.Job
 		jobs[i].Status = "running"
 		jobs[i].Attempts++
 		jobs[i].LeaseUntilMs = &lease
+		claimed = append(claimed, jobs[i])
 	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
-	return jobs, nil
+	return claimed, nil
 }

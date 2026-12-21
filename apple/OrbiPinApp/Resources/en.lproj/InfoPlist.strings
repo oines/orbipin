@@ -1,0 +1,6 @@
+"NSLocationWhenInUseUsageDescription" = "Preview your precise location on the map. OrbiPin shares it once with the request sender only if you confirm.";
+"NSLocationTemporaryUsageDescriptionDictionary.ShareOnce" = "Show your precise location for this request so you can decide whether to share it.";
+"NSCalendarsFullAccessUsageDescription" = "Find events to preview, share your selection, or change the events you confirm.";
+"NSCalendarsWriteOnlyAccessUsageDescription" = "Save the events you approve in Calendar.";
+"NSRemindersFullAccessUsageDescription" = "Preview reminders, share your selection, or change the reminders and lists you confirm.";
+"NSAlarmKitUsageDescription" = "Set alarms and timers you approve on this device, even when it is silent or a Focus is on.";

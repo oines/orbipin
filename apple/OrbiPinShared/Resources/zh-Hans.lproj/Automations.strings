@@ -40,6 +40,7 @@
 "permissions.state" = "读写程序数据";
 "permissions.cards" = "发布卡片";
 "permissions.notifications" = "发送通知";
+"permissions.requests" = "向 iPhone 发起需逐次确认的操作或数据请求";
 "permissions.hosts" = "允许访问的域名";
 "approval.title" = "凭据授权";
 "approval.scope" = "程序可用所选凭据访问这些域名。代码或权限变更后需重新授权。";

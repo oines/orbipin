@@ -29,6 +29,42 @@ final class RenderTests: XCTestCase {
         XCTAssertEqual(cards.last?.members.map(\.id), ["widget", "live"])
     }
 
+    func testShortExpandedIslandKeepsFooterInsideRoundedEnds() async throws {
+        let json = #"""
+        {"title":"CI","presentations":["live_activity"],"view":{"version":2,"root":{"type":"text","text":"CI"},
+         "variants":{"islandExpandedLeading":{"type":"symbol","name":"clock"},
+                     "islandExpandedTrailing":{"type":"text","text":"6:53","style":"caption"},
+                     "islandExpandedCenter":{"type":"text","text":"CI","style":"subheadline"},
+                     "islandExpandedBottom":{"type":"hstack","children":[
+                        {"type":"text","text":"运行中","style":"caption","color":"brand"},
+                        {"type":"spacer"},{"type":"text","text":"oines/orbipin","style":"caption"}]}}}}
+        """#
+        let cards = try PreviewInput.decode(Data(json.utf8))
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let output = try await MainActor.run {
+            try Render.render(cards, to: directory, appearances: [.dark])
+        }
+        let frame = try XCTUnwrap(output.images.first { $0.variant == "islandExpandedBottom" })
+        XCTAssertEqual(frame.width, 732)
+        XCTAssertTrue((200...240).contains(frame.height))
+        let image = try XCTUnwrap(NSBitmapImageRep(data: Data(contentsOf: directory.appending(path: frame.file))))
+        var left = frame.width, right = 0
+        for y in (frame.height - 68)..<frame.height {
+            for x in 0..<frame.width {
+                if let pixel = image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
+                   pixel.alphaComponent > 0.1, pixel.greenComponent > 0.3 {
+                    left = min(left, x)
+                    right = max(right, x)
+                }
+            }
+        }
+        XCTAssertTrue((63...80).contains(left), "leading glyph at " + String(left))
+        XCTAssertTrue((63...80).contains(frame.width - right), "trailing glyph at " + String(right))
+        let lock = try XCTUnwrap(output.images.first { $0.variant == "lockScreen" })
+        XCTAssertEqual(lock.height, 128)
+    }
+
     func testRejectInvalidInputs() {
         for raw in ["{}", "null", "{\"surfaces\":[]}", "{\"view\":\(view),\"presentations\":[\"unknown\"]}",
                     "{\"version\":1,\"root\":{\"type\":\"spacer\"}}"] {

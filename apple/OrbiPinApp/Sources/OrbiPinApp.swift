@@ -13,6 +13,7 @@ struct OrbiPinApp: App {
     var body: some Scene {
         WindowGroup {
             AccountView(session: model.session, links: appDelegate.links, start: model.start, disconnect: model.disconnect)
+                .modifier(RequestHost(session: model.session, inbox: model.requests))
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { model.enterBackground() }
@@ -37,16 +38,39 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         return true
     }
 
+    // UIKit snapshots the scene as part of the response completion. The
+    // compiler-generated async bridge may call it on a cooperative worker
+    // during a cold launch. Always complete explicitly on the main actor.
     nonisolated func userNotificationCenter(
-        _ center: UNUserNotificationCenter, willPresent notification: UNNotification
-    ) async -> UNNotificationPresentationOptions {
-        [.banner, .list, .sound]
+        _ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+        withCompletionHandler completion: @escaping @Sendable (UNNotificationPresentationOptions) -> Void
+    ) {
+        let request = notification.request
+        let tap = NotificationTap(action: UNNotificationDefaultActionIdentifier,
+                                  remote: request.trigger is UNPushNotificationTrigger,
+                                  id: request.identifier, payload: request.content.userInfo)
+        Task { @MainActor in
+            if case .request = tap?.target {
+                model.requests.receive()
+                completion([])
+            } else {
+                completion([.banner, .list, .sound])
+            }
+        }
     }
 
     nonisolated func userNotificationCenter(
-        _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse
-    ) async {
-        if let tap = NotificationTap(response) { await handle(tap) }
+        _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+        withCompletionHandler completion: @escaping @Sendable () -> Void
+    ) {
+        completeResponse(NotificationTap(response), completion: completion)
+    }
+
+    nonisolated func completeResponse(_ tap: NotificationTap?, completion: @escaping @Sendable () -> Void) {
+        Task { @MainActor in
+            if let tap { handle(tap) }
+            completion()
+        }
     }
 
     func application(_ application: UIApplication, configurationForConnecting session: UISceneSession,
@@ -61,7 +85,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
 
     private func handle(_ tap: NotificationTap) {
         let session = model.session
-        taps.handle(tap, active: UIApplication.shared.applicationState == .active, links: links) { id in
+        taps.handle(tap, active: UIApplication.shared.applicationState == .active, links: links,
+                    openRequest: { [model] id in model.requests.receive(id.uuidString.lowercased()) }) { id in
             session.resumeAfterUnlock()
             guard session.isSignedIn, let client = session.makeClient(timeout: 10) else {
                 throw OrbiPinError.missingCredentials

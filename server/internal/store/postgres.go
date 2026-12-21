@@ -240,6 +240,7 @@ func (p *Postgres) DueWorkspaces(ctx context.Context, nowMs int64) ([]string, er
         UNION ALL SELECT workspace_id,expires_at FROM surfaces WHERE status='active' AND expires_at <= $1
         UNION ALL SELECT workspace_id,due FROM delivery_queue WHERE due <= $1
         UNION ALL SELECT workspace_id,due FROM notification_outbox WHERE due <= $1
+        UNION ALL SELECT workspace_id,due FROM request_work WHERE due <= $1
     ) q GROUP BY workspace_id ORDER BY min(due),workspace_id`, nowMs)
 	if err != nil {
 		return nil, err
@@ -275,6 +276,7 @@ func (p *Postgres) DueDeliveryWorkspaces(ctx context.Context, nowMs int64) ([]st
 	return p.scanDueWorkspaces(ctx, `SELECT workspace_id FROM (
         SELECT workspace_id, due FROM delivery_queue WHERE due <= $1
         UNION ALL SELECT workspace_id, due FROM notification_outbox WHERE due <= $1
+        UNION ALL SELECT workspace_id, due FROM request_work WHERE due <= $1
     ) q GROUP BY workspace_id ORDER BY min(due), workspace_id`, nowMs)
 }
 

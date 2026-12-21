@@ -45,6 +45,7 @@ type Permissions struct {
 	State         bool     `json:"state"`
 	Surfaces      bool     `json:"surfaces"`
 	Notifications bool     `json:"notifications"`
+	Requests      bool     `json:"requests,omitempty"`
 	Secrets       []string `json:"secrets"`
 }
 
@@ -81,6 +82,7 @@ func (p *Permissions) UnmarshalJSON(b []byte) error {
 		State         *bool    `json:"state"`
 		Surfaces      *bool    `json:"surfaces"`
 		Notifications bool     `json:"notifications"`
+		Requests      bool     `json:"requests,omitempty"`
 		Secrets       []string `json:"secrets"`
 	}
 	var a alias
@@ -92,6 +94,7 @@ func (p *Permissions) UnmarshalJSON(b []byte) error {
 	p.State = true
 	p.Surfaces = true
 	p.Notifications = a.Notifications
+	p.Requests = a.Requests
 	if a.State != nil {
 		p.State = *a.State
 	}

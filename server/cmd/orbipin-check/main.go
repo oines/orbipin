@@ -121,6 +121,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		}
 		result.Surfaces, err = p.Run(ctx, program, now.UnixMilli(), stderr)
 		result.Notifications = p.Notifications
+		result.Requests = p.Requests
 	}
 	if err != nil {
 		return err
@@ -129,7 +130,9 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		if directory != "" {
 			return errors.New("no surfaces or notifications to render")
 		}
-		fmt.Fprintln(stderr, "orbipin-preview: no surfaces published")
+		if len(result.Requests) == 0 {
+			fmt.Fprintln(stderr, "orbipin-preview: no surfaces published")
+		}
 	}
 	if directory == "" {
 		return result.encode(stdout)
@@ -140,6 +143,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 type snapshot struct {
 	Surfaces      []model.Surface      `json:"surfaces"`
 	Notifications []model.Notification `json:"notifications,omitempty"`
+	Requests      []model.RequestInput `json:"requests,omitempty"`
 }
 
 func (s snapshot) writePreview(stdout io.Writer, directory string, now time.Time, appearance string) error {

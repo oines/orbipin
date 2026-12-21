@@ -22,6 +22,7 @@ type programHost struct {
 	changes       store.StateChanges
 	surfaces      *surfaceBatch
 	notifications []model.Notification
+	requests      []model.RequestInput
 	record        func(model.Event) model.Event
 	client        *http.Client
 	externalWrite bool
@@ -57,6 +58,10 @@ func (h *programHost) Secret(name string) (string, bool, error) {
 		h.sensitive[string(quoted[1:len(quoted)-1])] = struct{}{}
 		// A notification might have been staged before the authenticated
 		// request that revealed this credential to the host.
+		if len(h.requests) > 0 && h.containsSecret(string(mustJSON(h.requests))) {
+			h.requests = nil
+			return "", false, fmt.Errorf("device request contains a credential")
+		}
 		if len(h.notifications) != 0 && h.sensitiveNotification(h.notifications[0]) {
 			h.notifications = nil
 			return "", false, fmt.Errorf("notification contains a credential")
@@ -118,7 +123,29 @@ func (h *programHost) sensitiveNotification(alert model.Notification) bool {
 	return false
 }
 
+// Request stages a single typed operation (or batch) in this job's transaction.
+func (h *programHost) Request(input map[string]any) error {
+	if !h.program.Permissions.Requests {
+		return fmt.Errorf("requests permission denied")
+	}
+	if len(h.requests) > 0 || h.job.Kind == "request" {
+		return fmt.Errorf("device requests require a new non-callback run")
+	}
+	if h.containsSecret(string(mustJSON(input))) {
+		return fmt.Errorf("device request contains a credential")
+	}
+	req, err := model.ParseRequest(input)
+	if err != nil {
+		return err
+	}
+	h.requests = append(h.requests, req)
+	return nil
+}
+
 func (h *programHost) Log(message string, data any) error {
+	if h.job.Kind == "request" {
+		return nil
+	}
 	if h.containsSecret(message) {
 		message = "[redacted]"
 	}

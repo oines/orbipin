@@ -5,18 +5,22 @@ import WidgetKit
 @MainActor
 final class AppModel {
     let session: DeviceSession
+    let requests: RequestInbox
     private let liveActivities = LiveActivityManager()
     private let notifications = NotificationAuthorization()
 
     init() {
         let session = DeviceSession()
         self.session = session
+        requests = RequestInbox(session: session)
+        session.onRequestsChanged = { [weak self] in self?.requests.receive() }
 
         session.onSurfacesReplaced = { [weak self] surfaces in
             WidgetCenter.shared.reloadTimelines(ofKind: "OrbiPinSurface")
             self?.liveActivities.reconcile(activeSurfaces: surfaces)
         }
         session.onRevoked = { [weak self] in
+            self?.requests.reset()
             WidgetCenter.shared.reloadTimelines(ofKind: "OrbiPinSurface")
             Task { await self?.liveActivities.stopAndEndAll() }
         }
@@ -58,6 +62,7 @@ final class AppModel {
     }
 
     func disconnect() async {
+        requests.reset()
         if session.isSignedIn { session.disconnect() }
         WidgetCenter.shared.reloadTimelines(ofKind: "OrbiPinSurface")
         await liveActivities.stopAndEndAll()

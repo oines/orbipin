@@ -126,3 +126,6 @@ func mustJSON(v any) json.RawMessage {
 	}
 	return b
 }
+
+// RequestsChanged only signals invalidation. Private request data stays off the shared bus.
+func (s *Service) RequestsChanged() { s.publish(map[string]any{"type": "requests.changed"}) }

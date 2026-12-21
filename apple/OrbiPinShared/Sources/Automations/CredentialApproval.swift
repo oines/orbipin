@@ -14,6 +14,9 @@ struct PermissionRows: View {
         if permissions.notifications == true {
             Label(automationText("permissions.notifications"), systemImage: "bell")
         }
+        if permissions.requests == true {
+            Label(automationText("permissions.requests"), systemImage: "iphone.badge.checkmark")
+        }
         if let hosts = permissions.http, !hosts.isEmpty {
             LabeledContent(automationText("permissions.hosts"), value: hosts.joined(separator: ", "))
                 .textSelection(.enabled)

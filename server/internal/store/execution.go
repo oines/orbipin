@@ -44,6 +44,8 @@ func (s *Store) LoadExecution(job model.Job) (ExecutionProgram, error) {
 		// Unlike arbitrary manual runs, an installation only requested the
 		// catalog version. An intervening edit must not run replacement code.
 		return def, ErrExampleChanged
+	case job.Kind == "request" && !strings.HasPrefix(job.IdempotencyKey, requestCallbackPrefix+def.VersionID+":"):
+		return def, ErrProgramChanged
 	case external:
 		return def, ErrExternalWritePending
 	case !enabled:
@@ -94,6 +96,10 @@ func (s *Store) BeginExternalWrite(job model.Job, versionID string) error {
 // CommitExecution atomically publishes the local result of one successful run.
 // No JavaScript, HTTP, APNs or event subscribers run while this transaction is open.
 func (s *Store) CommitExecution(job model.Job, versionID string, state StateChanges, surfaces []SurfaceChange, notifications ...model.Notification) error {
+	return s.CommitExecutionWithRequests(job, versionID, state, surfaces, nil, notifications...)
+}
+
+func (s *Store) CommitExecutionWithRequests(job model.Job, versionID string, state StateChanges, surfaces []SurfaceChange, requests []model.RequestInput, notifications ...model.Notification) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
@@ -118,6 +124,11 @@ func (s *Store) CommitExecution(job model.Job, versionID string, state StateChan
 	}
 	if len(notifications) == 1 {
 		if err := queueNotification(tx, job, versionID, notifications[0], model.NowMs()); err != nil {
+			return err
+		}
+	}
+	if len(requests) > 0 {
+		if err := s.queueProgramRequests(tx, job, versionID, requests); err != nil {
 			return err
 		}
 	}

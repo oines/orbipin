@@ -14,7 +14,18 @@ func (p *painter) frame(t Target, dark bool) *image.RGBA {
 	p.warnings = nil
 	p.dark = dark
 	p.compact = t.Key == "lockScreenInline" || t.Key == "lockScreenCircular" || t.Key == "menuBar" || t.Key == "islandMinimal" || t.Key == "islandCompactLeading"
-	r := image.Rect(0, 0, t.W*2, t.H*2)
+	px, py := 2*t.horizontalInset(), 2*t.Padding
+	b := p.measure(t.Root, 2*t.W-2*px)
+	height := 2 * t.H
+	if !b.flexY {
+		switch t.Key {
+		case "islandExpandedBottom":
+			height = min(height, max(200, b.h+2*py))
+		case "lockScreen":
+			height = min(height, max(128, b.h+2*py))
+		}
+	}
+	r := image.Rect(0, 0, t.W*2, height)
 	img := image.NewRGBA(r)
 	bg := rgb(0xffffff)
 	if dark {
@@ -24,8 +35,7 @@ func (p *painter) frame(t Target, dark bool) *image.RGBA {
 		bg = rgb(0x010102)
 	}
 	draw.Draw(img, r, image.NewUniform(bg), image.Point{}, draw.Src)
-	bounds := r.Inset(t.Padding * 2)
-	b := p.measure(t.Root, bounds.Dx())
+	bounds := image.Rect(px, py, r.Dx()-px, r.Dy()-py)
 	w, h := min(b.w, bounds.Dx()), min(b.h, bounds.Dy())
 	if b.flexX {
 		w = bounds.Dx()
@@ -34,10 +44,10 @@ func (p *painter) frame(t Target, dark bool) *image.RGBA {
 		h = bounds.Dy()
 	}
 	at := bounds.Min
-	if t.Dark || t.Key == "lockScreenCircular" || t.Key == "lockScreenInline" {
+	if t.Dark || t.Key == "lockScreenCircular" || t.Key == "lockScreen" || t.Key == "menuBar" {
 		at.X += (bounds.Dx() - w) / 2
 	}
-	if t.Dark || strings.HasPrefix(t.Key, "lockScreen") || t.Key == "menuBar" {
+	if t.Dark || t.Key == "lockScreen" || t.Key == "lockScreenCircular" || t.Key == "lockScreenInline" || t.Key == "menuBar" {
 		at.Y += (bounds.Dy() - h) / 2
 	}
 	p.place(img, b, image.Rect(0, 0, w, h).Add(at))

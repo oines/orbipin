@@ -24,8 +24,8 @@ struct OrbiPinLiveActivityWidget: Widget {
             interaction: LiveActivityInteraction.make(),
             context: .liveActivity
         )
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
+        .padding(.horizontal, OrbiActivityLayout.lockHorizontal)
+        .padding(.vertical, OrbiActivityLayout.lockVertical)
         .frame(maxWidth: .infinity, alignment: .leading)
         .orbiCardAction(state.view, variant: .lockScreen, title: state.title) { id, params in
             OrbiPinLiveActivityIntent(surfaceId: state.surfaceId, actionId: id, params: params)
@@ -88,6 +88,8 @@ struct OrbiPinLiveActivityWidget: Widget {
                 context: .liveActivity
             )
         }
+        .contentMargins(.horizontal, OrbiActivityLayout.expandedHorizontal, for: .expanded)
+        .contentMargins(.vertical, OrbiActivityLayout.expandedVertical, for: .expanded)
     }
 }
 

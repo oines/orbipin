@@ -54,7 +54,7 @@ struct AccountView: View {
         }
         .onOpenURL { links.receive($0, active: scenePhase == .active) }
         .task(id: scenePhase) {
-            guard scenePhase == .active else { return }
+            guard scenePhase == .active else { links.deactivate(); return }
             links.activate()
             guard session.isSignedIn else { return }
             await checkAuthorization()

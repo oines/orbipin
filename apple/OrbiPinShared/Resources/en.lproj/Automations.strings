@@ -83,3 +83,4 @@
 "error.grant" = "Check that you’ve added the credential in Settings.";
 "error.disabled" = "Enable the program first.";
 "error.admin" = "Sign in again.";
+"permissions.requests" = "Ask your iPhone to perform actions or share data with your approval each time";

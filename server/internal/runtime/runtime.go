@@ -37,6 +37,7 @@ type Host interface {
 	Secret(name string) (string, bool, error)
 	Log(message string, data any) error
 	Notify(input map[string]any) error
+	Request(input map[string]any) error
 }
 
 type RunSpec struct {

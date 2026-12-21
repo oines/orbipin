@@ -56,7 +56,7 @@ func Targets(sf model.Surface) ([]Target, error) {
 		}
 		inline := orNode(v["lockScreenInline"], root)
 		frames = append(frames,
-			Target{"lockScreenCircular", "Lock Circular", 80, 80, 7, 40, false, orNode(v["lockScreenCircular"], summary.circular())},
+			Target{"lockScreenCircular", "Lock Circular", 80, 80, 12, 40, false, orNode(v["lockScreenCircular"], summary.circular())},
 			Target{"lockScreenRectangular", "Lock Rectangular", 170, 78, 8, 15, false, orNode(v["lockScreenRectangular"], summary.rectangular())},
 			Target{"lockScreenInline", "Lock Inline", 288, 36, 6, 18, false, inlineSummary(inline, sf.Title)},
 		)
@@ -70,10 +70,10 @@ func Targets(sf model.Surface) ([]Target, error) {
 			trailing = summary.trailing()
 		}
 		frames = append(frames,
-			Target{"lockScreen", "Live Activity", 360, 160, 14, 24, false, lock},
+			Target{"lockScreen", "Live Activity", 360, 160, 12, 24, false, lock},
 			Target{"islandMinimal", "Island Minimal", 42, 42, 7, 21, true, minimal},
 			Target{"islandCompactLeading", "Island Compact", 286, 40, 8, 20, true, compactIsland(leading, trailing)},
-			Target{"islandExpandedBottom", "Island Expanded", 366, 178, 16, 36, true, expandedIsland(v, lock)},
+			Target{"islandExpandedBottom", "Island Expanded", 366, 160, 16, 50, true, expandedIsland(v, lock)},
 		)
 	}
 	if menu := v["menuBar"]; menu != nil {
@@ -328,17 +328,45 @@ func compactIsland(leading, trailing Node) Node {
 	return regionStack("hstack", 0, left, Node{"type": "spacer", "minLength": float64(104)}, right)
 }
 
+// Mirrors OrbiActivityLayout. Height is a ceiling for the two system-sized
+// presentations; fixed-size widgets keep the exact canvas from Targets.
+func (t Target) horizontalInset() int {
+	switch t.Key {
+	case "islandExpandedBottom":
+		return 32
+	case "lockScreen":
+		return 16
+	default:
+		return t.Padding
+	}
+}
+
 func expandedIsland(v map[string]Node, lock Node) Node {
 	leading, trailing := v["islandExpandedLeading"], v["islandExpandedTrailing"]
 	center, bottom := v["islandExpandedCenter"], v["islandExpandedBottom"]
-	var top Node
-	if leading != nil || trailing != nil {
-		top = regionStack("hstack", 8, leading, Node{"type": "spacer", "minLength": float64(8)}, trailing)
-	}
-	if top == nil && center == nil && bottom == nil {
+	if leading == nil && trailing == nil && center == nil && bottom == nil {
 		bottom = lock
 	}
-	out := regionStack("vstack", 8, top, center, bottom)
+
+	// The side regions share a row with the camera. The center begins
+	// below that cutout, without paying a second full row of vertical space.
+	const centerWidth = 134.0
+	var sides Node
+	if leading != nil || trailing != nil {
+		spacer := Node{"type": "spacer"}
+		left := regionStack("hstack", 0, leading, spacer)
+		right := regionStack("hstack", 0, spacer, trailing)
+		left["frame"] = Node{"width": 84.0}
+		right["frame"] = Node{"width": 84.0}
+		sides = regionStack("hstack", 0, left, Node{"type": "spacer", "minLength": centerWidth}, right)
+	}
+	camera := Node{"type": "vstack", "frame": Node{"height": 22.0}}
+	column := regionStack("vstack", 0, camera, center)
+	column["frame"] = Node{"width": centerWidth}
+	column["align"] = "center"
+	head := regionStack("zstack", 0, sides, column)
+	head["align"] = "top"
+	out := regionStack("vstack", 4, head, bottom)
 	out["align"] = "center"
 	return out
 }
