@@ -55,6 +55,26 @@ func (s *Store) upgrade() error {
 	if _, err = tx.Exec(sqliteNotifications); err != nil {
 		return fmt.Errorf("install notification outbox: %w", err)
 	}
+	for _, col := range []string{"tap_url", "tap_trigger", "tap_params", "tap_state"} {
+		var present bool
+		if err = tx.QueryRow("SELECT EXISTS(SELECT 1 FROM pragma_table_info('notification_outbox') WHERE name=?)", col).Scan(&present); err != nil {
+			return err
+		}
+		if !present {
+			if _, err = tx.Exec("ALTER TABLE notification_outbox ADD COLUMN " + col + " TEXT NOT NULL DEFAULT ''"); err != nil {
+				return fmt.Errorf("upgrade notification outbox: %w", err)
+			}
+		}
+	}
+	if _, err = tx.Exec(`CREATE TRIGGER IF NOT EXISTS drop_notification_actions
+		AFTER UPDATE OF app_push_token,revoked_at ON devices
+		WHEN lower(OLD.app_push_token)<>lower(NEW.app_push_token) OR NEW.revoked_at IS NOT NULL
+		BEGIN
+			UPDATE notification_outbox SET due=NULL,title='',body='',tap_url='',route_hash='',
+				tap_state='',tap_params='',tap_trigger='' WHERE device_id=NEW.id AND tap_state<>'';
+		END`); err != nil {
+		return fmt.Errorf("install notification route cleanup: %w", err)
+	}
 	if _, err = tx.Exec("INSERT OR IGNORE INTO settings(key,value) VALUES('workspace_id',?)", NewID("ws")); err != nil {
 		return err
 	}

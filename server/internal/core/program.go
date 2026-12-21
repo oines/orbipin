@@ -87,9 +87,17 @@ func (s *Service) programPatch(in model.ProgramInput, now int64) (store.UpdatePr
 }
 
 func (s *Service) CreateProgram(in model.ProgramInput) (*model.ProgramDetail, error) {
+	return s.CreateProgramForCaller(in, false)
+}
+
+func (s *Service) CreateProgramForCaller(in model.ProgramInput, agent bool) (*model.ProgramDetail, error) {
 	data, err := s.prepareProgram(in)
 	if err != nil {
 		return nil, err
+	}
+	data.CreationPath = "manual"
+	if agent {
+		data.CreationPath = "agent"
 	}
 	return s.programResult(s.Store.CreateProgram(data))
 }

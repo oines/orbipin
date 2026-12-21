@@ -4,10 +4,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 
 	"github.com/orbipin/orbipin/server/internal/model"
+	"github.com/orbipin/orbipin/server/internal/opsmetrics"
 	"github.com/orbipin/orbipin/server/internal/store"
 )
 
@@ -23,6 +25,7 @@ type programHost struct {
 	record        func(model.Event) model.Event
 	client        *http.Client
 	externalWrite bool
+	fetchStats    opsmetrics.Fetch
 	sensitive     map[string]struct{}
 }
 
@@ -94,7 +97,25 @@ func (h *programHost) Notify(input map[string]any) error {
 }
 
 func (h *programHost) sensitiveNotification(alert model.Notification) bool {
-	return h.containsSecret(alert.Key) || h.containsSecret(alert.Title) || h.containsSecret(alert.Body)
+	if h.containsSecret(alert.Key) || h.containsSecret(alert.Title) || h.containsSecret(alert.Body) {
+		return true
+	}
+	if raw := alert.TapURL(); raw != "" {
+		decoded, _ := url.PathUnescape(raw)
+		form, _ := url.QueryUnescape(raw)
+		return h.containsSecret(raw) || h.containsSecret(decoded) || h.containsSecret(form)
+	}
+	if tap := alert.OnTap; tap != nil {
+		if h.containsSecret(tap.ActionID) {
+			return true
+		}
+		for k, v := range tap.Params {
+			if h.containsSecret(k) || h.containsSecret(v) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (h *programHost) Log(message string, data any) error {

@@ -6,6 +6,10 @@
 "account.retryLater" = "Too many attempts. Try again later.";
 "account.unavailable" = "OrbiPin is temporarily unavailable. Try again later.";
 "links.privacy" = "Privacy Policy";
+"links.openCard" = "Open Card Link";
+"links.runAction" = "Run Card Action";
+"links.actionFailed" = "Couldn’t submit this action";
+"links.failed" = "Couldn’t open this link";
 "links.support" = "Support and Feedback";
 "account.title" = "Account";
 "account.signOut" = "Sign Out";

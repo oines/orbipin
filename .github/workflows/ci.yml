@@ -4,13 +4,15 @@ on:
   push:
     branches: [main, 'codex/**']
   pull_request:
+  # Manual iOS uploads reuse the Apple checks on the selected SHA.
+  workflow_call:
 
 permissions:
   contents: read
 
-# A later docs-only push must not displace an iOS change waiting for its turn.
+# Never discard a pending production change. Release checks have a separate queue.
 concurrency:
-  group: ci-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.head_ref || github.ref_name }}
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.head_ref || github.ref_name }}
   queue: max
 
 jobs:
@@ -21,7 +23,7 @@ jobs:
       go: ${{ steps.paths.outputs.go }}
       hosted: ${{ steps.paths.outputs.hosted }}
       apple: ${{ steps.paths.outputs.apple }}
-      ios: ${{ steps.paths.outputs.ios }}
+      tooling: ${{ steps.paths.outputs.tooling }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -31,33 +33,40 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            printf '%s\n' go=false hosted=false apple=true tooling=true >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF_NAME" != main ]]; then
             BASE=$(git merge-base origin/main HEAD || true)
           fi
-          # Test both targets if a new branch or force push has no common base.
+          # Unknown comparisons require all tests and never deploy.
           git rev-parse --verify --quiet "$BASE^{commit}" >/dev/null || BASE=
           changed() {
-            if [[ -z "$BASE" ]] || ! git diff --quiet "$BASE" HEAD -- "$@"; then
+            if [[ -z "$BASE" ]]; then
+              echo true
+            elif git diff --quiet "$BASE" HEAD -- "$@"; then
+              echo false
+            elif [[ $? == 1 ]]; then
               echo true
             else
-              echo false
+              return 2
             fi
           }
-          echo "go=$(changed .github/workflows/ci.yml .github/workflows/deploy.yml go.mod go.sum Makefile server skills protocol examples deploy)" >> "$GITHUB_OUTPUT"
-          echo "apple=$(changed .github/workflows/ci.yml .github/workflows/apple-release.yml apple protocol)" >> "$GITHUB_OUTPUT"
-          # Release only the products affected by the push. Unknown comparisons run tests only.
+          go=$(changed .github/workflows/ci.yml .github/workflows/deploy.yml go.mod go.sum Makefile server skills protocol examples deploy)
+          tooling=$(changed .github/workflows/ci.yml .github/workflows/apple-release.yml apple protocol)
+          apple=$(changed apple protocol ':(exclude)apple/scripts' ':(exclude)apple/store' \
+            ':(glob,exclude)apple/**/*.md' ':(glob,exclude)protocol/**/*.md')
+          hosted=false
           if [[ -n "$BASE" ]]; then
-            hosted=$(changed .github/workflows/deploy.yml deploy/build.sh deploy/release.py deploy/sandbox/config.json \
-              go.mod go.sum server/cmd/orbipin server/cmd/orbipin-sandboxd server/cmd/orbipin-runner \
+            hosted=$(changed .github/workflows/deploy.yml deploy/build.sh deploy/release.py deploy/preview/build.sh deploy/sandbox/config.json \
+              go.mod go.sum server/cmd/orbipin server/cmd/orbipin-sandboxd server/cmd/orbipin-runner server/cmd/orbipin-check server/cmd/orbipin-stats \
               server/internal skills/SKILL.md skills/skill.go \
               ':(exclude)server/**/*_test.go' ':(exclude)server/**/testdata/**' \
-              ':(exclude)server/**/*.md' ':(exclude)server/internal/preview' ':(exclude)server/internal/store/maintenance')
-            echo "hosted=$hosted" >> "$GITHUB_OUTPUT"
-            ios=$(changed .github/workflows/apple-release.yml apple/scripts/release.py apple/project.yml \
-              apple/OrbiPinApp apple/OrbiPinCore/Sources apple/OrbiPinUI/Sources \
-              apple/OrbiPinIntents apple/OrbiPinShared apple/OrbiPinWidgets)
-            echo "ios=$ios" >> "$GITHUB_OUTPUT"
+              ':(exclude)server/**/*.md' ':(exclude)server/internal/store/maintenance')
           fi
+          printf '%s\n' "go=$go" "hosted=$hosted" "apple=$apple" "tooling=$tooling" >> "$GITHUB_OUTPUT"
 
   secrets:
     runs-on: ubuntu-24.04
@@ -115,6 +124,7 @@ jobs:
             python3 -B -m unittest discover -s "$dir"
           done
       - run: go vet ./...
+      - run: go test -tags orbipin_check ./server/cmd/orbipin-check ./server/internal/preview
       # The API scheduler and store fixtures use the same disposable database.
       - run: go test -race ./...
         env:
@@ -132,10 +142,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Test release and store metadata checks
-        run: |
-          python3 -B -m unittest discover -s scripts
-          python3 -B -m unittest discover -s store
       - name: Generate the Xcode project
         run: |
           command -v xcodegen >/dev/null || brew install xcodegen
@@ -163,19 +169,41 @@ jobs:
   gate:
     name: CI
     if: always()
-    needs: [secrets, server, apple]
+    needs: [changes, secrets, server, apple]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: Verify required checks passed
         env:
+          CHANGES: ${{ needs.changes.result }}
           SECRETS: ${{ needs.secrets.result }}
+          WANT_SERVER: ${{ needs.changes.outputs.go }}
+          WANT_APPLE: ${{ needs.changes.outputs.apple }}
+          TOOLING: ${{ needs.changes.outputs.tooling }}
           SERVER: ${{ needs.server.result }}
           APPLE: ${{ needs.apple.result }}
         run: |
+          set -eu
+          test "$CHANGES" = success
           test "$SECRETS" = success
-          test "$SERVER" = success -o "$SERVER" = skipped
-          test "$APPLE" = success -o "$APPLE" = skipped
+          test "$TOOLING" = true || test "$TOOLING" = false
+          verify() {
+            case "$1/$2" in
+              true/success|false/skipped) ;;
+              *) echo "::error::Unexpected check result for $3 ($1/$2)"; exit 1 ;;
+            esac
+          }
+          verify "$WANT_SERVER" "$SERVER" server
+          verify "$WANT_APPLE" "$APPLE" apple
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: needs.changes.outputs.tooling == 'true'
+        with:
+          persist-credentials: false
+      - name: Check release safeguards and store metadata without Xcode
+        if: needs.changes.outputs.tooling == 'true'
+        run: |
+          python3 -B -m unittest discover -s apple/scripts
+          python3 -B -m unittest discover -s apple/store
 
   deploy:
     name: Deploy hosted API
@@ -185,16 +213,4 @@ jobs:
       github.ref == 'refs/heads/main' && needs.changes.outputs.hosted == 'true' &&
       needs.server.result == 'success'
     uses: ./.github/workflows/deploy.yml
-    secrets: inherit
-
-  testflight:
-    name: Upload to TestFlight
-    needs: [changes, secrets, apple, server]
-    if: >-
-      github.event_name == 'push' && github.repository == 'oines/orbipin' &&
-      github.ref == 'refs/heads/main' && !cancelled() &&
-      needs.changes.outputs.ios == 'true' && needs.secrets.result == 'success' &&
-      needs.apple.result == 'success' &&
-      (needs.server.result == 'success' || needs.server.result == 'skipped')
-    uses: ./.github/workflows/apple-release.yml
     secrets: inherit

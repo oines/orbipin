@@ -118,7 +118,8 @@
 | 结论 | 状态 |
 | --- | --- |
 | `Link` 可用于 `systemMedium` 及更大的系统小组件与 Live Activity 展开/锁屏态；`systemSmall` 与 `accessoryRectangular` 由入口通过 `.widgetURL(_:)` 提升主链接；`accessoryCircular`/`accessoryInline` 不支持链接 | 文档已确认 + 本端实现 |
-| `widgetURL(_:)` 在整个视图层级只应设置一次；主 App 通过 `.onOpenURL` 接管小组件传回的外链（`https`/`http`/`mailto`/`tel`）并转交给系统打开，或按 `orbipin://surface/<id>` 打开对应卡片 | 文档已确认 + 本端实现 |
+| `widgetURL(_:)` 在整个视图层级只设置一次。使用 `view.onTap.url` 指定整张小组件或实时活动的目标。动作目标通过原生交互控件提交，不能用外部链接伪造。支持独立链接的展示面可用 `link.style` 提供按钮样式 | 本端实现 |
+| 普通通知通过 `onTap.actionId` 请求设备提交关联的动作引用，或通过 `onTap.url` 打开地址。点按时由设备处理 HTTP、HTTPS、内网地址、已安装 App 的自定义 URL 或 `orbipin://surface/<id>` 内部卡片。是否有可用的目标应用需在实际设备上验证 | [点击协议](../protocol/README.md#点击打开网址或-app) |
 | 小组件无法用 `AsyncImage` 等异步加载远程图片；可在 Timeline 加载阶段由扩展进程请求网络并写入共享容器，再同步读取本地文件渲染 | 文档已确认 + 本端实现 `ImageCache` 预取/降采样/缓存 |
 | Live Activity 不可联网；本端仅展示已缓存/本地资源，否则显示占位图（`photo` 符号 + 中性圆角背景） | 文档已确认 + 本端降级策略 |
 | 本端无远程图片能力的展示面（`lockScreen*`、灵动岛、`menuBar`）统一显示占位图，不发起请求 | 本端降级策略 |

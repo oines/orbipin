@@ -6,6 +6,10 @@
 "account.retryLater" = "尝试次数过多，请稍后重试。";
 "account.unavailable" = "OrbiPin 暂时无法使用，请稍后重试。";
 "links.privacy" = "隐私政策";
+"links.openCard" = "打开卡片链接";
+"links.runAction" = "执行卡片操作";
+"links.actionFailed" = "无法提交此操作";
+"links.failed" = "无法打开此链接";
 "links.support" = "支持与反馈";
 "account.title" = "账号";
 "account.signOut" = "退出登录";

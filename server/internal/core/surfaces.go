@@ -32,12 +32,14 @@ func normalizePresentations(in []string) ([]string, error) {
 	return out, nil
 }
 
-func validateSurfaceView(surfaceID, title string, presentations []string, raw json.RawMessage, version int, updatedAt string) error {
-	if err := view.Validate(raw); err != nil {
+func prepareSurfaceView(sf *model.Surface) error {
+	prepared, err := view.Prepare(sf.View)
+	if err != nil {
 		return apperr.BadRequest("invalid_view", "%v", err)
 	}
-	if slices.Contains(presentations, "live_activity") {
-		if err := view.CheckLiveActivitySize(surfaceID, title, raw, version, updatedAt); err != nil {
+	sf.View = prepared
+	if slices.Contains(sf.Presentations, "live_activity") {
+		if err := view.CheckLiveActivitySize(sf.ID, sf.Title, sf.View, sf.Version, sf.UpdatedAt); err != nil {
 			var se *view.SizeError
 			if errors.As(err, &se) {
 				return apperr.BadRequest("view_too_large_for_live_activity", "live activity data is %d bytes, exceeds %d byte limit", se.Bytes, se.Limit)
@@ -119,7 +121,7 @@ func (b *surfaceBatch) List() ([]model.Surface, error) {
 }
 
 func (b *surfaceBatch) stage(sf model.Surface) (*model.Surface, error) {
-	if err := validateSurfaceView(sf.ID, sf.Title, sf.Presentations, sf.View, sf.Version, sf.UpdatedAt); err != nil {
+	if err := prepareSurfaceView(&sf); err != nil {
 		return nil, err
 	}
 	if i, ok := b.staged[sf.ID]; ok {

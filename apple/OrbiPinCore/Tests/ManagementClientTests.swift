@@ -34,7 +34,8 @@ private struct Exchange {
         for (key, value) in query {
             XCTAssertEqual(components.queryItems?.first { $0.name == key }?.value, value)
         }
-        let authorization = path.hasPrefix("auth/") ? nil : "Bearer management-proof"
+        let credential = path == "device/notification-actions" ? "device-proof" : "management-proof"
+        let authorization = path.hasPrefix("auth/") ? nil : "Bearer " + credential
         XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), authorization)
         XCTAssertEqual(request.value(forHTTPHeaderField: "Accept"), "application/json")
 
@@ -135,6 +136,30 @@ final class ManagementClientTests: XCTestCase {
         try await client.registerLiveActivity(surfaceId: "s", activityId: "a", pushToken: "first", origin: .observed)
         try await client.registerLiveActivity(surfaceId: "s", activityId: "b", pushToken: "second", origin: .local)
         try await client.registerLiveActivity(surfaceId: "s", activityId: "a", pushToken: "third")
+    }
+
+    func testNotificationActionUsesOnlyDeviceCredentialAndOpaqueID() async throws {
+        let id = UUID()
+        let body = #"{"notificationId":"\#(id.uuidString.lowercased())"}"#
+        let (url, session) = try transport([
+            Exchange("POST", "device/notification-actions", body: body, status: 204),
+            Exchange("POST", "device/notification-actions", body: body, status: 404),
+            Exchange("POST", "device/notification-actions", body: body, status: 200),
+        ])
+        do {
+            try await OrbiPinClient(baseURL: url, session: session).submitNotificationAction(notificationId: id)
+            XCTFail("no credentials")
+        } catch OrbiPinError.missingCredentials {}
+        let client = OrbiPinClient(baseURL: url, token: "device-proof", session: session)
+        try await client.submitNotificationAction(notificationId: id)
+        do {
+            try await client.submitNotificationAction(notificationId: id)
+            XCTFail("expired notification")
+        } catch OrbiPinError.server(status: 404, code: _, message: _) {}
+        do {
+            try await client.submitNotificationAction(notificationId: id)
+            XCTFail("only 204 confirms dispatch")
+        } catch OrbiPinError.invalidResponse {}
     }
 
     private func client(_ exchanges: [Exchange]) throws -> ManagementClient {

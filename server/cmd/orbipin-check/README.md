@@ -65,8 +65,10 @@ bin/orbipin-preview --fixture fixture.json --appearance dark --out draft-03 draf
 
 ```sh
 echo '{"permissions":{"notifications":true}}' > notify-manifest.json
-echo 'export function run() { orbipin.notify({key:"build-42",title:"构建完成",body:"可以下载新版本了"}) }' | bin/orbipin-preview --manifest notify-manifest.json --out draft-04 -
+echo 'export function run() { orbipin.notify({key:"build-42",title:"构建完成",body:"点按查看结果",onTap:{url:"http://nas.local:8080/jobs/42"}}) }' | bin/orbipin-preview --manifest notify-manifest.json --out draft-04 -
 ```
+
+检查器会验证可选的点击目标和 APNs 完整载荷大小。通知也可以使用 `onTap: {actionId: "ack", params: {runId: "42"}}`，运行 JS 时要提供声明对应动作触发器的清单。`surfaces.json` 会保留通知、整张小组件或实时活动的点击目标以及 `link` 节点的链接和样式。PNG 只预览外观，检查器不会打开链接或探测目标 App。请使用脱敏的地址进行测试。详见[点击打开网址或 App](../../../protocol/README.md#点击打开网址或-app)。
 
 ## 执行边界
 

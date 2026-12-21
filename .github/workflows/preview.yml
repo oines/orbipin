@@ -19,7 +19,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-24.04, macos-26, windows-2025]
+        # Reserve arm64 Mac capacity for the iOS build. Still run the native Mac preview smoke test.
+        runner: [ubuntu-24.04, macos-26-intel, windows-2025]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     env:

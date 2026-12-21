@@ -184,6 +184,21 @@ func (p *Preview) Run(ctx context.Context, program model.ProgramInput, now int64
 	for _, change := range host.surfaces.Changes() {
 		out = append(out, change.Surface)
 	}
+	for _, alert := range host.notifications {
+		if tap := alert.OnTap; tap != nil && tap.ActionID != "" {
+			matches := 0
+			if patch.Triggers != nil {
+				for _, trigger := range *patch.Triggers {
+					if trigger.Enabled && trigger.Kind == "action" && trigger.Config["actionId"] == tap.ActionID {
+						matches++
+					}
+				}
+			}
+			if matches != 1 {
+				return nil, store.ErrNotificationTrigger
+			}
+		}
+	}
 	p.Notifications = host.notifications
 	return out, nil
 }
@@ -237,5 +252,6 @@ func PreviewSurface(data json.RawMessage, now int64) (model.Surface, error) {
 		return sf, err
 	}
 	sf.Presentations = pres
-	return sf, validateSurfaceView(sf.ID, sf.Title, pres, sf.View, sf.Version, sf.UpdatedAt)
+	err = prepareSurfaceView(&sf)
+	return sf, err
 }

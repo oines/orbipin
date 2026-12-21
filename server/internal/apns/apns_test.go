@@ -179,3 +179,34 @@ func TestNotificationPayloadAndHeaders(t *testing.T) {
 		t.Fatal("wrong invalid token classification")
 	}
 }
+
+func TestNotificationTapPayload(t *testing.T) {
+	const target = "myapp://open/项目?id=1&source=card"
+	raw, err := AlertPayloadWithURL("提醒", "Ready", target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		APS map[string]any `json:"aps"`
+		App struct {
+			OnTap struct {
+				URL string `json:"url"`
+			} `json:"onTap"`
+		} `json:"orbipin"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil || len(doc.APS) != 2 || doc.App.OnTap.URL != target || doc.APS["sound"] != "default" {
+		t.Fatal("missing or misplaced tap target")
+	}
+	prefix := "https://example.org/"
+	base, err := AlertPayloadWithURL("提醒", "Ready", prefix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	full := prefix + strings.Repeat("x", 4096-len(base))
+	if valid, err := AlertPayloadWithURL("提醒", "Ready", full); err != nil || len(valid) != 4096 {
+		t.Fatal("full payload rejected")
+	}
+	if _, err := AlertPayloadWithURL("提醒", "Ready", full+"x"); err == nil || strings.Contains(err.Error(), prefix) {
+		t.Fatal("oversized payload accepted or exposed")
+	}
+}

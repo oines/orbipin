@@ -27,6 +27,12 @@ type isolated struct {
 
 var errUnavailable = errors.New("script sandbox unavailable")
 
+// SandboxFailed distinguishes errors from the supervisor or wire protocol
+// from user-supplied script errors. Never classify by error text.
+func SandboxFailed(err error) bool {
+	return errors.Is(err, errUnavailable) || errors.Is(err, sandbox.ErrProtocol)
+}
+
 // Ready waits for a prewarmed, unused worker without consuming it.
 func (e *Engine) Ready(ctx context.Context) error {
 	if e.remote == nil {
@@ -99,6 +105,9 @@ func (i *isolated) run(ctx context.Context, spec RunSpec, host Host) error {
 			kind, data, err := w.Read()
 			if err != nil {
 				return errUnavailable
+			}
+			if kind == sandbox.WorkerExit && len(data) == 0 {
+				return sandbox.ErrWorkerExit
 			}
 			if kind == sandbox.Finish {
 				if len(data) == 0 {

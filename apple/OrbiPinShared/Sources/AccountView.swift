@@ -21,6 +21,7 @@ extension AuthorizationController {
 
 struct AccountView: View {
     @ObservedObject var session: DeviceSession
+    @ObservedObject var links: LinkRouter
     let start: () async -> Void
     let disconnect: () async -> Void
 
@@ -28,26 +29,33 @@ struct AccountView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.authorizationController) private var authorizationController
     @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.openURL) private var openURL
     @State private var exploring = false
     @State private var signingIn = false
     @State private var failure: String?
-    @State private var pendingExternalURL: URL?
-    @State private var pendingSurfaceID: String?
 
     var body: some View {
         Group {
             if session.isSignedIn {
-                ProgramLibrary(session: session, disconnect: disconnect, pendingSurfaceID: $pendingSurfaceID)
+                ProgramLibrary(session: session, disconnect: disconnect, pendingSurfaceID: $links.pendingSurfaceID)
+                    .environmentObject(links)
                     .id(session.management != nil)
             } else {
                 welcome
             }
         }
-        .onOpenURL { handleIncomingURL($0) }
+        .overlay(alignment: .bottom) {
+            if links.failed {
+                Label(links.failureMessage, systemImage: "exclamationmark.circle")
+                    .font(.callout.weight(.medium))
+                    .padding(.horizontal, 18).padding(.vertical, 12)
+                    .background(.regularMaterial, in: Capsule())
+                    .padding(.bottom).allowsHitTesting(false)
+            }
+        }
+        .onOpenURL { links.receive($0, active: scenePhase == .active) }
         .task(id: scenePhase) {
             guard scenePhase == .active else { return }
-            flushExternalURL()
+            links.activate()
             guard session.isSignedIn else { return }
             await checkAuthorization()
             guard !Task.isCancelled, session.isSignedIn else { return }
@@ -59,7 +67,7 @@ struct AccountView: View {
         .onChange(of: session.isSignedIn) { _, signedIn in
             if !signedIn {
                 appleUser = ""
-                pendingSurfaceID = nil
+                links.pendingSurfaceID = nil
             }
         }
     }
@@ -164,31 +172,6 @@ struct AccountView: View {
         try? await client?.signOut()
     }
 
-    @MainActor
-    private func handleIncomingURL(_ url: URL) {
-        guard let route = WidgetLinks.route(for: url) else { return }
-        switch route {
-        case .external(let target):
-            #if os(iOS)
-            if scenePhase == .active {
-                Task { @MainActor in openURL(target) }
-            } else {
-                pendingExternalURL = target
-            }
-            #else
-            openURL(target)
-            #endif
-        case .surface(let surfaceId):
-            pendingSurfaceID = surfaceId
-        }
-    }
-
-    @MainActor
-    private func flushExternalURL() {
-        guard let target = pendingExternalURL else { return }
-        pendingExternalURL = nil
-        openURL(target)
-    }
 }
 
 private extension DeviceRegistration {

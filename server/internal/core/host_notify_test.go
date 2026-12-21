@@ -66,3 +66,19 @@ func TestPreviewNotificationsAreStagedOnlyOnSuccess(t *testing.T) {
 		}
 	}
 }
+
+func TestNotificationTapGuardsCredentials(t *testing.T) {
+	h := &programHost{data: credentialData{}}
+	h.program.Permissions.Notifications = true
+	h.program.Permissions.Secrets = []string{"approved"}
+	fields := map[string]any{"key": "key", "title": "Title", "body": "Body", "onTap": map[string]any{"url": "myapp://open?value=unit%2Dfixture-value"}}
+	if err := h.Notify(fields); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := h.Secret("approved"); err == nil || len(h.notifications) != 0 {
+		t.Fatal("credential was resolved after stage but alert survived")
+	}
+	if err := h.Notify(fields); err == nil || strings.Contains(err.Error(), "fixture") {
+		t.Fatal("credential leaked through tap")
+	}
+}

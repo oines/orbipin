@@ -4,6 +4,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+
+	"github.com/orbipin/orbipin/server/internal/opsmetrics"
 )
 
 const (
@@ -40,6 +42,7 @@ func (tx *transaction) checkProgramLimits(id string, create bool) error {
 			return err
 		}
 		if count > MaxPrograms {
+			opsmetrics.Local.Limit()
 			return ErrProgramLimit
 		}
 	}
@@ -53,10 +56,13 @@ func (tx *transaction) checkProgramLimits(id string, create bool) error {
 	case err != nil:
 		return err
 	case triggers > MaxTriggers:
+		opsmetrics.Local.Limit()
 		return ErrTriggerLimit
 	case tooFast != 0:
+		opsmetrics.Local.Limit()
 		return ErrIntervalLimit
 	case scheduled > MaxSchedules:
+		opsmetrics.Local.Limit()
 		return ErrScheduleLimit
 	}
 	return nil
@@ -75,6 +81,7 @@ func (tx *transaction) queueCapacity(key string) (string, error) {
 	var existing string
 	err = tx.QueryRow("SELECT id FROM jobs WHERE workspace_id=? AND idempotency_key=?", tx.db.scope, key).Scan(&existing)
 	if errors.Is(err, sql.ErrNoRows) {
+		opsmetrics.Local.Limit()
 		return "", ErrQueueFull
 	}
 	return existing, err
@@ -117,9 +124,11 @@ func (tx *transaction) checkStateBudget(programID string, changes StateChanges) 
 	}
 	// Allow a legacy program above the limit to shrink in multiple steps.
 	if keys > MaxStateKeys && keys >= oldKeys {
+		opsmetrics.Local.Limit()
 		return ErrStateKeys
 	}
 	if size > MaxStateBytes && size >= oldSize {
+		opsmetrics.Local.Limit()
 		return ErrStateBytes
 	}
 	return nil
@@ -149,6 +158,7 @@ func (tx *transaction) checkAdditionalSurfaces(inserts int) error {
 		return err
 	}
 	if count+inserts > MaxSurfaces {
+		opsmetrics.Local.Limit()
 		return ErrSurfaceLimit
 	}
 	return nil

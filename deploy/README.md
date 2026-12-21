@@ -6,13 +6,15 @@
 
 合并到 `main` 后，[CI](../.github/workflows/ci.yml) 按文件选择发布任务。服务端、嵌入的 Skill、Go 依赖、服务构建或部署流程有变化时，密钥扫描和服务端测试通过后，GitHub 自动调用 [Deploy hosted API](../.github/workflows/deploy.yml) 构建并部署同一提交。单改 Apple 客户端、测试或文档不会重启 VPS。也可以在 `main` 手动触发重新部署。
 
-发布账号的 SSH 公钥绑定固定命令，无法打开交互式终端。接收端按固定路径和大小上限读取四个文件，校验完整性，切换版本后依次重启沙箱和 API。启动检查失败时尝试恢复上一份可运行版本。公网检查失败时先区分 CDN、源站与应用问题，避免误回退。
+发布账号的 SSH 公钥绑定固定命令，无法打开交互式终端。接收端按固定路径和大小上限读取 11 个文件（API、沙盒、执行器、沙盒配置、统计命令与六个平台预览程序），校验完整性，切换版本后依次重启沙箱和 API。启动检查失败时尝试恢复上一份可运行版本。公网检查失败时先区分 CDN、源站与应用问题，避免误回退。
 
 ```sh
 python3 deploy/smoke.py
 systemctl status orbipin orbipin-sandbox caddy postgresql
 journalctl -u orbipin -u orbipin-sandbox --since '10 minutes ago'
 ```
+
+发布协议 OPR2 的首次升级需要管理员安装新版 `deploy/release.py` 到 `/usr/local/sbin/orbipin-release`，并将新版 `deploy/stats/daily.py` 安装到 `/usr/local/lib/orbipin/daily.py`。旧格式不混用。此后，预览程序与统计命令随服务升级和回滚，不再单独上传。发布密钥不能更新 root 身份运行的脚本或 systemd 配置。显式配置 `ORBIPIN_PREVIEW_TOOLS` 会覆盖随包的工具目录。
 
 进程就绪检查覆盖数据库、调度器和沙箱，允许原有队列积压。发布后还应确认设备收到卡片、Webhook 更新、按钮响应、Agent 吊销和实时活动生命周期。登录、App Store 和 TestFlight 的凭据清单见 [Apple 发布](../apple/README.md)。
 
@@ -46,7 +48,7 @@ python3 deploy/sandbox/check.py
 
 初始化脚本只在主密钥不存在时生成 32 个随机字节。生产环境请另行妥善保管 `/etc/orbipin/vault.key`。数据库和密钥缺一都会影响恢复。服务端的普通二进制更新由工作流完成。涉及 systemd 单元、Caddy、发布接收脚本和运维密钥的更改需要管理员单独安装。
 
-在 GitHub 创建三个仅允许 `main` 的环境 `production`、`testflight`、`appstore`。仅 `appstore` 保留必选审核人。`production` 和 `testflight` 自动发布。仅在 `production` 保存以下 Environment Secrets。
+在 GitHub 创建三个仅允许 `main` 的环境 `production`、`testflight`、`appstore`。仅 `appstore` 保留必选审核人。服务端变更通过检查后自动部署到 `production`。仅在 `main` 手动触发 iOS release 并选择上传目标时才使用 `testflight`。仅在 `production` 保存以下 Environment Secrets。
 
 | 名称 | 内容 |
 | --- | --- |

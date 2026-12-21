@@ -1,40 +1,23 @@
-"""Grafana dashboard model using built-in panels and explicit, non-generated frames."""
+"""Six linked Grafana dashboards, driven only by numeric SSH aggregates."""
 
-import datetime as dt
 import json
-
-from collect import DAY, FIELDS, utc
+from collect import DAY
+from measures import Snapshot
+from product_board import overview, growth, adoption
+from business_board import revenue
+from operations_board import quality, infrastructure
 
 UID = "orbipin-overview"
 SOURCE = {"type": "grafana-testdata-datasource", "uid": "orbipin-aggregate"}
-GREEN, BLUE, AMBER, RED = "#38CA92", "#66A3FF", "#F4B35E", "#FC7780"
-
-
-def metrics(raw):
-    # Reassert the allowlist locally. Never treat remote strings as dashboard
-    # configuration, panel titles, URLs, SQL or Grafana template variables.
-    result = {}
-    for path, names in FIELDS.items():
-        for field in names.split():
-            n = raw[path + "." + field]
-            if type(n) is not int or not 0 <= n < 2**53:
-                raise ValueError("invalid aggregate")
-            name = path.split(".")[-1] + "." + field
-            result[name] = n
-
-    def ratio(part, total):
-        if part > total:
-            raise ValueError("inconsistent counts")
-        return part / total if total else None
-
-    result["activation.ratio"] = ratio(
-        result["activation.first_card_within_24h"], result["activation.observed_for_24h"]
-    )
-    result["jobs.ratio"] = ratio(result["jobs.done"], result["jobs.done"] + result["jobs.failed"])
-    result["apns_attempts.ratio"] = ratio(
-        result["apns_attempts.accepted"], result["apns_attempts.accepted"] + result["apns_attempts.failed"]
-    )
-    return result
+COLORS = ("#66A3FF", "#38CA92", "#F4B35E", "#BA9FFB", "#FC7780", "#4DC8D2", "#B4CB66")
+PAGES = (
+    ("overview", "产品概览", overview),
+    ("growth", "增长与留存", growth),
+    ("adoption", "激活与使用", adoption),
+    ("revenue", "订阅与收入", revenue),
+    ("quality", "服务质量", quality),
+    ("infrastructure", "资源与安全", infrastructure),
+)
 
 
 def frame(values):
@@ -52,242 +35,173 @@ def frame(values):
     }
 
 
-def dashboard(report):
-    now, current = utc(report["as_of"]), metrics(report["now"])
-    today = now.replace(hour=0, minute=0, second=0, microsecond=0)
-    history = {}
-    for date, row in report["days"]:
-        day = dt.datetime.combine(dt.date.fromisoformat(date), dt.time(), tzinfo=dt.timezone.utc)
-        if day in history or not today - 30 * DAY <= day < today:
-            raise ValueError("invalid date")
-        history[day] = metrics(row)
-    # A missed collection must leave a gap. Keep single-day samples visible.
-    days = [today - i * DAY for i in range(30, 0, -1)]
-    panels = []
-    board = {
-        "uid": UID,
-        "title": "OrbiPin · 产品概览",
-        "schemaVersion": 41,
-        "editable": False,
-        "timezone": "utc",
-        "timepicker": {"hidden": True},
-        "refresh": "",
-        "time": {"from": days[0].isoformat(), "to": today.isoformat()},
-        "panels": panels,
-    }
+class Board:
+    def __init__(self, snapshot, slug, title):
+        self.data = snapshot
+        self.current = snapshot.current
+        self.y = 0
+        self.panels = []
+        self.doc = {
+            "uid": "orbipin-" + slug,
+            "title": "OrbiPin · " + title,
+            "schemaVersion": 41,
+            "editable": False,
+            "timezone": "utc",
+            "timepicker": {"hidden": True},
+            "refresh": "",
+            "time": {"from": snapshot.days[0].isoformat(), "to": (snapshot.days[-1] + DAY).isoformat()},
+            "panels": self.panels,
+        }
+        nav = ["**OrbiPin**"] + [
+            f"**{t}**" if s == slug else f"[{t}](/d/orbipin-{s}/orbipin?kiosk)" for s, t, _ in PAGES
+        ]
+        self.note("　·　".join(nav) + snapshot.now.strftime("　　%Y-%m-%d %H:%M UTC"))
+        if "product.observed_days" not in self.current:
+            self.note("服务器仍使用旧版统计命令。可查看原有汇总，新增指标需升级服务和统计命令。")
+        elif slug in ("adoption", "growth") and self.current["product.observed_days"] < 30:
+            self.note(
+                f"新统计已覆盖 {self.current['product.observed_days']} 个完整 UTC 日。尚未观测满的周期留空。"
+            )
+        if slug == "revenue" and not snapshot.dates:
+            self.note("暂无商店或结算日报。请按 docs/analytics-imports.md 导入可用的报表。")
 
-    def panel(kind, title, pos, **extra):
-        panels.append(
+    def date(self, group):
+        return self.data.dates.get(group, "尚未导入")
+
+    def _add(self, kind, title, x, width, height, **attributes):
+        self.panels.append(
             {
-                "id": len(panels) + 1,
+                "id": len(self.panels) + 1,
                 "type": kind,
                 "title": title,
-                "gridPos": dict(zip(("x", "y", "w", "h"), pos)),
-                **extra,
+                "gridPos": {"x": x, "y": self.y, "w": width, "h": height},
+                **attributes,
             }
         )
 
-    def row(title, y):
-        panel("row", title, (0, y, 24, 1), collapsed=False, panels=[])
+    def row(self, title):
+        self._add("row", title, 0, 24, 1, collapsed=False, panels=[])
+        self.y += 1
 
-    def show(kind, title, pos, measures, description="", unit="locale", maximum=None):
-        values = {}
+    def note(self, text):
+        self._add("text", "", 0, 24, 2, transparent=True, options={"mode": "markdown", "content": text})
+        self.y += 2
+
+    def stats(self, specs):
+        self._group("stat", specs, 4)
+
+    def plots(self, specs):
+        self._group("timeseries", specs, 8)
+
+    def bars(self, specs):
+        self._group("bargauge", specs, max(6, 1 + (max(len(s[1]) for s in specs) * 3 + 1) // 2))
+
+    def _group(self, kind, specs, height):
+        width = 24 // len(specs)
+        for i, spec in enumerate(specs):
+            title, fields = spec[:2]
+            unit = spec[2] if len(spec) > 2 else "locale"
+            desc = spec[3] if len(spec) > 3 else ""
+            if isinstance(fields, str):
+                fields = [(title, fields)]
+            self._show(kind, title, fields, unit, desc, i * width, width, height)
+        self.y += height
+
+    def _show(self, kind, title, measures, unit, description, x, width, height):
         trend = kind == "timeseries"
+        vals = {}
         if trend:
-            values["Time"] = [int((day + DAY / 2).timestamp() * 1000) for day in days]
+            vals["Time"] = [int((day + DAY / 2).timestamp() * 1000) for day in self.data.days]
         overrides = []
-        for label, name, color in measures:
-            values[label] = [history.get(day, {}).get(name) for day in days] if trend else [current[name]]
+        for i, (label, key) in enumerate(measures):
+            if label in vals:
+                raise ValueError("duplicate series")
+            vals[label] = (
+                [self.data.history.get(day, {}).get(key) for day in self.data.days]
+                if trend
+                else [self.current.get(key)]
+            )
+            color = COLORS[i % len(COLORS)]
+            if label == "跳过":
+                color = "#F4B35E"
+            if kind == "stat":
+                if any(
+                    x in (label + title)
+                    for x in ("失败", "错误", "异常", "流失", "耗尽", "超时", "沉默", "过期")
+                ):
+                    color = "#FC7780"
+                elif "成功" in title or "接受" in title or label in ("接受", "完成") or "激活" in title:
+                    color = "#38CA92"
             overrides.append(
                 {
                     "matcher": {"id": "byName", "options": label},
                     "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": color}}],
                 }
             )
-        defaults = {
-            "unit": unit,
-            "noValue": "无样本",
-            "min": 0,
-            "decimals": 2 if unit == "percentunit" else 0,
-        }
-        if maximum is not None:
-            defaults["max"] = maximum
-        if trend:
+        defaults = {"unit": unit, "noValue": "无样本"}
+        if unit == "percentunit":
+            defaults["decimals"] = 2
+        if unit == "currencyUSD":
+            defaults["decimals"] = 4 if any(k == "business.unit_cost" for _, k in measures) else 2
+        if kind == "bargauge":
+            defaults["min"] = 0
+            opts = {
+                "text": {"titleSize": 13, "valueSize": 20},
+                "displayMode": "basic",
+                "showUnfilled": True,
+                "namePlacement": "top",
+                "valueMode": "color",
+                "orientation": "horizontal",
+            }
+        elif kind == "stat":
+            opts = {
+                "graphMode": "none",
+                "wideLayout": False,
+                "orientation": "vertical",
+                "textMode": "value" if len(measures) == 1 else "value_and_name",
+                "justifyMode": "center",
+                "colorMode": "value",
+                "text": {"valueSize": 30 if len(measures) > 1 else 38, "titleSize": 13},
+            }
+        else:
             defaults["custom"] = {
                 "drawStyle": "line",
                 "lineWidth": 2,
                 "showPoints": "always",
                 "pointSize": 5,
                 "spanNulls": False,
-                "fillOpacity": 7,
+                "fillOpacity": 6,
                 "axisSoftMin": 0,
             }
             opts = {
                 "legend": {"displayMode": "list", "placement": "bottom", "showLegend": True},
                 "tooltip": {"mode": "multi"},
             }
-        else:
-            opts = {
-                "reduceOptions": {"values": False, "calcs": ["last"], "fields": ""},
-                "orientation": "horizontal",
-            }
-            if kind == "stat":
-                opts.update(
-                    graphMode="none",
-                    wideLayout=False,
-                    orientation="vertical",
-                    textMode="value" if len(measures) == 1 else "value_and_name",
-                    justifyMode="center",
-                    colorMode="value",
-                )
-                if len(measures) > 1:
-                    opts["text"] = {"titleSize": 15, "valueSize": 32}
-            else:
-                opts.update(
-                    text={"titleSize": 15, "valueSize": 27},
-                    displayMode="basic",
-                    showUnfilled=True,
-                    namePlacement="left",
-                    valueMode="color",
-                )
-        panel(
+        if not trend:
+            opts["reduceOptions"] = {"values": False, "calcs": ["last"], "fields": ""}
+        self._add(
             kind,
             title,
-            pos,
+            x,
+            width,
+            height,
             description=description,
             datasource=SOURCE,
-            targets=[frame(values)],
+            targets=[frame(vals)],
             fieldConfig={"defaults": defaults, "overrides": overrides},
             options=opts,
         )
 
-    row("OrbiPin   ·   " + now.strftime("%Y-%m-%d   %H:%M UTC") + "   ·   账号与服务概览", 0)
-    eligible, created = current["activation.observed_for_24h"], current["activation.first_card_within_24h"]
-    show(
-        "stat",
-        f"首日激活   ·   {created} / {eligible}" if eligible else "首日激活",
-        (0, 1, 6, 4),
-        [("激活率", "activation.ratio", GREEN)],
-        "累计首次登录满 24 小时的账号中，在首日发布过卡片的比例。",
-        "percentunit",
-    )
-    show(
-        "stat",
-        "当前有活跃卡片的账号",
-        (6, 1, 6, 4),
-        [("账号", "accounts.active_card", BLUE)],
-        "有未过期、未暂停、未移除的活跃展示记录，不能据此推断用户浏览次数。",
-    )
-    show(
-        "stat",
-        "任务成功率 · 24h",
-        (12, 1, 6, 4),
-        [("成功率", "jobs.ratio", GREEN)],
-        "完成数 ÷（完成数 + 失败数），重试后成功只算一次。",
-        "percentunit",
-    )
-    show(
-        "stat",
-        "APNs 接受率 · 24h",
-        (18, 1, 6, 4),
-        [("接受率", "apns_attempts.ratio", BLUE)],
-        "Apple 接受的推送请求占所有已发送请求的比例。每次重试单独计数，设备送达需在 Apple 后台确认。",
-        "percentunit",
-    )
 
-    show(
-        "bargauge",
-        "接入进度   ·   累计账号",
-        (0, 5, 12, 7),
-        [
-            ("Apple 登录", "accounts.signed_in", BLUE),
-            ("签发接入指令", "accounts.issued_agent", BLUE),
-            ("已用接入指令", "accounts.authenticated_agent", GREEN),
-            ("接入且有卡片", "accounts.authenticated_agent_and_card", GREEN),
-        ],
-        "每阶段按账号去重。读取私密链接可能来自预取。最后一项同时满足接入指令已使用和发布过卡片，未限定顺序。",
-        maximum=max(1, current["accounts.signed_in"]),
-    )
-    show(
-        "bargauge",
-        "功能使用   ·   近 24 小时账号",
-        (12, 5, 12, 7),
-        [
-            ("设备发起请求", "accounts.device_request_24h", BLUE),
-            ("任务执行成功", "window.successful_job_accounts", GREEN),
-            ("按钮任务完成", "window.successful_action_accounts", GREEN),
-            ("登记实时活动", "window.live_activity_registered_accounts", BLUE),
-        ],
-        "各项按账号去重，包含后台请求，不能推断日活或实际曝光。",
-        maximum=max(1, current["accounts.signed_in"]),
-    )
+def dashboards(report):
+    snapshot = Snapshot(report)
+    result = []
+    for slug, title, render in PAGES:
+        b = Board(snapshot, slug, title)
+        render(b)
+        result.append(b.doc)
+    return result
 
-    show(
-        "stat",
-        "任务结果 · 24h",
-        (0, 12, 8, 4),
-        [("完成", "jobs.done", GREEN), ("失败", "jobs.failed", RED), ("跳过", "jobs.skipped", AMBER)],
-    )
-    show(
-        "stat",
-        "推送请求 · 24h",
-        (8, 12, 8, 4),
-        [
-            ("接受", "apns_attempts.accepted", GREEN),
-            ("失败", "apns_attempts.failed", RED),
-            ("跳过", "apns_attempts.skipped", AMBER),
-        ],
-    )
-    show(
-        "stat",
-        "队列现状",
-        (16, 12, 8, 4),
-        [
-            ("待运行", "queue.jobs_due", BLUE),
-            ("执行超时", "queue.expired_leases", RED),
-            ("待推送", "queue.pushes_due", AMBER),
-        ],
-        "当前已到期的任务、执行超时的任务和已到期的推送请求。",
-    )
-    show("stat", "首次登录 · 24h", (0, 16, 8, 4), [("账号", "window.new_accounts", BLUE)])
-    show("stat", "首次发布卡片 · 24h", (8, 16, 8, 4), [("账号", "window.first_card_accounts", GREEN)])
-    show(
-        "stat",
-        "最久等待时间",
-        (16, 16, 8, 4),
-        [("等待秒数", "queue.oldest_job_due_seconds", AMBER)],
-        unit="s",
-    )
-    row(f"过去 30 个完整 UTC 日   ·   已收集 {len(history)} 天", 20)
-    show(
-        "timeseries",
-        "首次登录与发布   ·   账号",
-        (0, 21, 12, 8),
-        [("首次登录", "window.new_accounts", BLUE), ("首次发布卡片", "window.first_card_accounts", GREEN)],
-    )
-    show(
-        "timeseries",
-        "功能使用   ·   账号",
-        (12, 21, 12, 8),
-        [
-            ("任务完成", "window.successful_job_accounts", BLUE),
-            ("按钮任务完成", "window.successful_action_accounts", GREEN),
-            ("登记实时活动", "window.live_activity_registered_accounts", AMBER),
-        ],
-    )
-    show(
-        "timeseries",
-        "成功率与推送接受率",
-        (0, 29, 12, 8),
-        [("任务成功率", "jobs.ratio", GREEN), ("APNs 接受率", "apns_attempts.ratio", BLUE)],
-        "分母为零时不绘制百分比。",
-        unit="percentunit",
-        maximum=1,
-    )
-    show(
-        "timeseries",
-        "失败次数",
-        (12, 29, 12, 8),
-        [("任务失败", "jobs.failed", RED), ("推送请求失败", "apns_attempts.failed", AMBER)],
-    )
-    return board
+
+def dashboard(report):
+    return dashboards(report)[0]

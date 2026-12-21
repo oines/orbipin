@@ -45,6 +45,7 @@
 ```
 
 - `root` 必填，作为未提供对应变体时的通用布局。
+- 可选的文档级 `onTap` 与 `root` 同级，整卡可以打开地址或执行动作。`url`、`actionId` 和 `params` 的值支持 `$ref`。
 - `variants` 可选；Agent 可为每个展示面（Widget 尺寸、锁屏、灵动岛各区域、菜单栏）独立定义布局。
 - `data` 可选：最多 32 个键，键名匹配 `^[a-zA-Z_][a-zA-Z0-9_]{0,31}$`；值只能是字符串（≤512 字符）、有限数字（±1e9）、布尔或数字数组（≤60 项）。
 - **数据绑定**：可绑定属性可写成 `{"$ref": "dataKey"}`，服务端校验与客户端渲染前都会替换为 `data` 中对应值。绑定键必须存在，解析后的值必须满足字段类型、枚举、长度与范围约束。`gap`、`align`、`columns`、`minLength`、`frame`、`padding`、`maxLines`、`fit`、`cornerRadius`、`shape.kind` 属于结构字段，不可绑定；`button`/`toggle` 的 `params` 值也支持 `$ref`（解析后必须是字符串）。
@@ -132,9 +133,9 @@
 
 | type | 字段 |
 | --- | --- |
-| `button` | `label`（必填，1–40 字符）；`actionId`（必填，1–80，非空白）；`params`（≤16 项，字符串值 ≤256）；`style`；`symbol`；`disabled`（默认 false）。瞬时动作，不保持按下状态。 |
+| `button` | `label`（必填，1–40 字符）；点击目标（见下方）。可选 `style` 和 `symbol`。程序动作可带 `params`（≤16 项，字符串值 ≤256）和 `disabled`（默认 false）。瞬时动作，不保持按下状态。 |
 | `toggle` | `label`（必填）；`isOn`（必填 bool）；`actionId`（必填）；`params`；`symbol`。仅用于布尔状态；系统乐观切换，以服务端回传状态为准。 |
-| `link` | `label`（必填）；`url`（必填，≤1024；允许 `https`、`http`、`orbipin`、`mailto`、`tel`）；`symbol`。 |
+| `link` | 必填 `label`（1 至 40 字符）和点击目标。可选 `symbol` 和 `style`（`primary`、`secondary`、`plain`）。省略样式时沿用原链接外观。 |
 
 ### 变体与降级
 
@@ -150,6 +151,44 @@
 | `islandExpandedLeading` / `Trailing` / `Center` / `Bottom` | 灵动岛展开态四个独立区域 | 四者都未定义时把 `lockScreen`（否则 `root`）放入 `Bottom`；仅定义部分时其余留空 |
 | `menuBar` | macOS App 菜单栏状态项（`MenuBarExtra`） | 卡片图标与短标题 |
 
+### 按钮和文字链接的点击目标
+
+`button` 和 `link` 都支持以下任一种输入。服务端和预览工具会在分发前转换为兼容的 View v2 节点。每个控件只允许一个目标，不能同时指定 `url` 和 `actionId`，也不能把 `onTap` 与顶层目标混用。
+
+| 点击结果 | 输入示例 | 客户端收到的节点 |
+|---|---|---|
+| 打开网页 | `{"type":"button","label":"看日志","onTap":{"url":"https://github.com/oines/orbipin/actions"}}` | `link`，默认 `secondary` |
+| 打开已安装 App | `{"type":"link","label":"打开播放器","url":"player://track/42"}` | `link`，保留链接样式 |
+| 运行程序 | `{"type":"link","label":"重试","onTap":{"actionId":"retry","params":{"runId":"42"}}}` | `button`，默认 `plain` |
+| 运行程序 | `{"type":"button","label":"确认","actionId":"confirm"}` | `button`，原样保留 |
+
+两种控件都可以把 `url` 或 `actionId`（1–80，非空白）直接写在节点上，也可以放在 `onTap` 下。参数跟随 `actionId` 放在同一层。仅程序动作支持 `params` 和节点级 `disabled`，开关保持原有的 `actionId` 语义。
+
+整张卡片和通知共用 `onTap`。用 `{ "url": "https://github.com/" }` 打开地址，用 `{ "actionId": "ack", "params": { "runId": "42" } }` 请求程序处理。省略时沿用已有行为。卡片上的独立按钮、开关或链接优先处理自身的点击。锁屏单行小组件、紧凑和最小灵动岛不能直接运行按钮，需打开卡片或展开操作。
+
+### 点击打开网址或 App
+
+`link.url` 控制单个链接，`view.onTap.url` 控制整张小组件或实时活动的默认点击，`orbipin.notify` 的 `onTap.url` 控制普通通知的点击。三个入口均由用户主动点击后交给设备处理。服务端不会请求目标地址，点击不触发程序，也不需要增加 `permissions.http`。需要运行程序时改用动作目标，不能把 URL 当作指令执行。
+
+```json
+{
+  "version": 2,
+  "data": {"job": "http://nas.local:8080/jobs/42"},
+  "onTap": {"url": {"$ref": "job"}},
+  "root": {
+    "type": "vstack",
+    "children": [
+      {"type": "text", "text": "任务 42 已完成"},
+      {"type": "link", "label": "查看详情", "style": "primary", "url": {"$ref": "job"}}
+    ]
+  }
+}
+```
+
+- 目标是长度不超过 4096 个 UTF-8 字节的绝对 URL。支持 HTTP、HTTPS、内网地址、显式端口，以及设备能够处理的自定义协议，例如 `weixin://`、`myapp://detail/42`、`mailto:me@example.org` 或 `tel:+123`。系统能否打开取决于设备和目标 App。
+- `orbipin://surface/<id>` 为应用内卡片入口，ID 作为单个路径段编码，不带查询参数或片段。空格使用 `%20`。不接受带密码的 URL、控制或格式字符、反斜杠、非法百分号转义以及 `file:`、`data:`、`javascript:`、`vbscript:`、`blob:`、`about:`。避免在目标中放入令牌、凭据或私有链接。
+- 小尺寸桌面小组件和矩形锁屏小组件只有一个 URL 点击目标。优先使用整卡目标，未设置时沿用首个链接或回到卡片的行为。支持多个链接的展示面保留独立点击区域。图片加载、脚本请求和第三方凭据沿用原安全限制。
+
 ### 展示面能力约束与合理降级
 
 各展示面的渲染约束见 [Apple 展示能力](../docs/apple-capabilities.md)。
@@ -160,9 +199,9 @@
 | `lockScreenCircular` / `lockScreenRectangular` | 支持（iPhone/iPad） | 仅 `Rectangular`；`Circular` 降级为静态文本 | 支持（预取缓存；锁屏 vibrant 单色渲染） | 空间极小；强制单行文本；`Circular` 圆形裁切 |
 | `lockScreenInline` | 不支持 → 静态摘要 | 不支持 → 静态摘要 | 不支持 | 单行：提取节点树第一个文本/计时/日期与 SF Symbol，输出系统 `Label`/`Text` |
 | `lockScreen`（Live Activity） | 支持（`LiveActivityIntent`，App 进程执行；锁屏设备需解锁） | 支持 | 不联网：显示本地缓存图，否则占位 | 高度超过 160pt 可能被系统截断；无网络；活跃上限 8 小时，结束后锁屏最多保留 4 小时 |
-| `islandMinimal` / 紧凑态左右区域 | 不支持 → 静态标签 | 不支持 → 静态文本 | 仅本地缓存图，否则占位 | 受限宽度需适配 28pt 圆形区域；单行截断；点击整块打开 App |
+| `islandMinimal` / 紧凑态左右区域 | 不支持 → 静态标签 | 不支持 → 静态文本 | 仅本地缓存图，否则占位 | 受限宽度需适配 28pt 圆形区域；单行截断；整块点击遵循实时活动的默认目标 |
 | 灵动岛展开态四区域 | 支持（iOS 17+） | 支持 | 仅本地缓存图，否则占位 | 不可自定义背景色；动画 ≤2s |
-| `menuBar` | 不支持 → 静态标签 | 不支持 → 静态文本 | 占位（不联网） | 单行图标 + 短文本；macOS App 状态项 |
+| `menuBar` | 下拉菜单可执行整卡动作及可见按钮与开关动作 | 下拉菜单提供整卡目标及 `variants.menuBar`（缺省取 `root`）中的可见链接 | 占位（不联网） | 单行图标 + 短文本；macOS App 状态项 |
 
 通用降级规则：
 
@@ -170,14 +209,14 @@
 - 不支持远程图片的展示面：`image`（`kind: url`）渲染为带尺寸约束的中性圆角占位（SF Symbol `photo` / 等价图标）；`asset` 缺失时同样占位。
 - 紧凑/单行展示面（`island*Compact*`、`islandMinimal`、`menuBar`、`lockScreenInline`、`lockScreenCircular`）：未指定 `maxLines` 的 `text` 默认单行截断；`lockScreenInline` 折叠为单行摘要；其余元素由系统或渲染器省略，不报错。
 - 未知/缺失变体按上表回退，不因缺少某个展示面布局而拒绝 Surface。
-- Live Activity `content-state` 只携带 `root`、`data`、`lockScreen` 与 7 个灵动岛变体；`widget*`、`lockScreenCircular/Rectangular/Inline`、`menuBar` 不进入实时活动载荷，也不计入 4 KB 限制。
+- Live Activity `content-state` 只携带 `root`、`data`、`onTap`、`lockScreen` 与 7 个灵动岛变体；`widget*`、`lockScreenCircular/Rectangular/Inline`、`menuBar` 不进入实时活动载荷，也不计入 4 KB 限制。
 
 约束与校验：
 
 - 单文档序列化后 ≤32 KB；节点总数 ≤256；嵌套深度 ≤12；单容器子节点 ≤24；`params` ≤16 项。
-- Surface 含 `live_activity` 时，服务端按 Apple 推送格式计算 `content-state` 与 `attributes` 的序列化体积（含过滤后的 `root`、`data`、锁屏与灵动岛变体）；超过 4096 字节返回 `view_too_large_for_live_activity`（含实际字节数）。
+- Surface 含 `live_activity` 时，服务端按 Apple 推送格式计算 `content-state` 与 `attributes` 的序列化体积（含过滤后的 `root`、`data`、`onTap`、锁屏与灵动岛变体）；超过 4096 字节返回 `view_too_large_for_live_activity`（含实际字节数）。
 - 未知 `type`/字段、枚举越界、绑定缺失或解析后类型不符、条件类型不符、帧约束非法、`image`/`shape` 缺少 `frame` 等均返回 `invalid_view`。
-- 交互原语不携带代码，只有 `actionId` 与字符串参数；客户端不执行任何下发脚本。
+- 交互只传递 URL 或由 `actionId` 和字符串参数描述的动作。客户端不执行任何下发脚本。
 
 完整 JSON Schema 见 [view.schema.json](schema/view.schema.json)，示例见 [sample-surface.json](examples/sample-surface.json)。
 
@@ -252,7 +291,7 @@ Apple 端 `OrbiPinActivityAttributes`：
 }
 ```
 
-当 Surface 同时包含 `widget` 与 `live_activity` 时，Live Activity 的 `view` 只携带 `root`、`data` 以及 `lockScreen`、`islandMinimal`、`islandCompactLeading`、`islandCompactTrailing`、`islandExpandedLeading`、`islandExpandedTrailing`、`islandExpandedCenter`、`islandExpandedBottom` 变体；`widget*`、`lockScreenCircular/Rectangular/Inline`、`menuBar` 不会进入 `content-state`，也不计入 4 KB 限制。
+当 Surface 同时包含 `widget` 与 `live_activity` 时，Live Activity 的 `view` 只携带 `root`、`data`、`onTap` 以及 `lockScreen`、`islandMinimal`、`islandCompactLeading`、`islandCompactTrailing`、`islandExpandedLeading`、`islandExpandedTrailing`、`islandExpandedCenter`、`islandExpandedBottom` 变体；`widget*`、`lockScreenCircular/Rectangular/Inline`、`menuBar` 不会进入 `content-state`，也不计入 4 KB 限制。
 
 客户端本地创建 Live Activity 时同样编码上述过滤后的原始视图 JSON（保留 `data` 与 `$ref`，不展开绑定值），因此客户端实际编码体积与服务端的 4 KB 校验口径一致。
 
@@ -344,13 +383,35 @@ orbipin.surface.update(id, { title?, presentations?, view?, expiresAt? })  // ->
 orbipin.surface.end(id, { view? })                  // -> Surface
 orbipin.surface.get(id)                             // -> Surface | null
 orbipin.surface.list()                              // -> Surface[]
-orbipin.notify({ key, title, body })
+orbipin.notify({ key, title, body, onTap?: { url } | { actionId, params? } })
 orbipin.log(message, data?)                         // -> true
 ```
 
 ### 发送通知
 
 声明 `permissions.notifications: true` 后，程序可在条件满足时调用一次 `orbipin.notify`。成功运行后才会进入投递队列。无需发布卡片。`key`、`title`、`body` 均为非空单行文本，分别最多 120、60、200 字符。同一程序的相同 `key` 在 24 小时内去重，每个账号在任意连续一小时内最多 10 条。检查 `delivery` 事件中 `data.kind` 为 `notification` 的推送记录。
+
+需要用户点按通知后查看详情时，可以传入只包含 `url` 的可选 `onTap` 对象。省略时保持原有行为。普通通知会将 URL 作为 `orbipin.onTap.url` 放在 APNs 载荷中，与 `aps` 同级的 `orbipin` 下。完整编码后的载荷不能超过 4096 字节。
+
+```js
+orbipin.notify({
+  key: "build-42",
+  title: "构建失败",
+  body: "点按查看日志",
+  onTap: {url: "https://github.com/oines/orbipin/actions/runs/42"}
+})
+```
+
+若用户希望点按通知时执行程序，程序必须声明一个匹配的已启用 `action` 触发器，通知文案应写明点击效果。通知不需要绑定卡片。
+
+```js
+orbipin.notify({
+  key: "ack-42", title: "构建失败", body: "点按确认已知晓",
+  onTap: {actionId: "ack", params: {runId: "42"}}
+})
+```
+
+这类通知在 APNs 中只携带 `orbipin.onTap.notificationId` 作为动作引用。只有用户点按通知正文时，客户端才用设备凭据提交引用。服务端检查工作区、接收设备、原通知的送达请求、程序版本和触发器。同一次通知在多设备上只执行一次，自创建起 24 小时有效。程序收到 `ctx.event.type === "action"`，载荷中有 `notificationId`、`actionId`、`params`、`deviceId` 和 `requestId`，没有 `surfaceId`。动作处理分支应避免再次发送同一通知。
 
 ### 通过宿主使用第三方凭据
 
@@ -453,6 +514,7 @@ Event：
 | `POST /api/v1/device/push-tokens` | 设备 | `{kind: "app"\|"widget"\|"live_activity_start", token}`，返回 204 |
 | `POST /api/v1/device/live-activities` | 设备 | `{surfaceId, activityId, pushToken}`，返回 204 |
 | `DELETE /api/v1/device/live-activities/{activityId}` | 设备 | 移除本机活动登记，返回 204 |
+| `POST /api/v1/device/notification-actions` | 设备 | `{notificationId}` → `204`，只接受服务器保存的通知动作引用 |
 | `POST /api/v1/actions` | 设备 | `{surfaceId, actionId, params?, requestId?}` → `202 {eventId, jobId?, triggered}` |
 
 最后一台设备也可以退出，账号、程序和 Agent 授权会保留。离线仅清除本机数据时，服务器授权仍有效，可从另一台设备移除旧记录。

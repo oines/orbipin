@@ -1,3 +1,4 @@
+import AppIntents
 import OrbiPinCore
 import OrbiPinUI
 import SwiftUI
@@ -128,6 +129,9 @@ struct OrbiPinWidgetEntryView: View {
             maxHeight: .infinity,
             alignment: alignment
         )
+        .orbiCardAction(surface.view, variant: family.orbiVariant, title: surface.cardTitle ?? surface.title) { id, params in
+            OrbiPinActionIntent(surfaceId: surface.id, actionId: id, params: params)
+        }
     }
 
     private func messageView(_ key: String) -> some View {
@@ -136,6 +140,34 @@ struct OrbiPinWidgetEntryView: View {
             .foregroundStyle(.secondary)
             .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+    }
+}
+
+extension View {
+    /// Use the full rendered label when possible. Keep independently interactive
+    /// descendants above a separate backing target, never nested inside a button.
+    @ViewBuilder func orbiCardAction<Intent: AppIntent>(
+        _ document: ViewDocument, variant: ViewVariant, title: String,
+        makeIntent: (String, [String: String]?) -> Intent
+    ) -> some View {
+        if case .action(let id, let params) = document.onTap,
+           OrbiViewCapabilities.capabilities(for: variant).interactive,
+           let node = document.compactNode(for: variant) {
+            let intent = makeIntent(id, params)
+            if node.containsControl {
+                self.background {
+                    Button(intent: intent) { Color.clear.contentShape(Rectangle()) }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(Text(verbatim: title))
+                }
+            } else {
+                Button(intent: intent) { self.contentShape(Rectangle()) }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(Text(verbatim: title))
+            }
+        } else {
+            self
+        }
     }
 }
 

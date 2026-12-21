@@ -99,7 +99,15 @@ func run() error {
 	}
 
 	h := api.NewHosted(db, apple, revoke, push, rt, strings.TrimRight(base, "/"))
-	if err := h.ConfigurePreviewTools(env("ORBIPIN_PREVIEW_TOOLS", "/opt/orbipin/preview")); err != nil {
+	// Resolve relative to this binary so an atomic switch always serves matching tools.
+	dir := "/opt/orbipin/preview"
+	if binary, err := os.Executable(); err == nil {
+		candidate := filepath.Join(filepath.Dir(binary), "preview")
+		if info, err := os.Stat(candidate); err == nil && info.IsDir() {
+			dir = candidate
+		}
+	}
+	if err := h.ConfigurePreviewTools(env("ORBIPIN_PREVIEW_TOOLS", dir)); err != nil {
 		return err
 	}
 	listener, err := net.Listen("tcp", env("ORBIPIN_ADDR", "127.0.0.1:8787"))
@@ -113,7 +121,10 @@ func run() error {
 	probe := readiness{address: listener.Addr().String(), queue: db.QueueBacklogged, sandbox: rt.Ready, lastScan: h.LastScan}
 	server := &http.Server{Handler: api.WithLogging(probe.wrap(h)), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 75 * time.Second, MaxHeaderBytes: 32 << 10, BaseContext: func(net.Listener) context.Context { return ctx }}
 	log.Printf("hosted API ready on %s, APNs=%t, Apple revocation=%t", listener.Addr(), push.Configured(), revoke != nil)
-	var workers sync.WaitGroup
+	// Keep the final minute open until requests and scheduler jobs drain.
+	metricsCtx, stopMetrics := context.WithCancel(context.Background())
+	var metrics, workers sync.WaitGroup
+	metrics.Go(func() { db.RunOpsMetrics(metricsCtx) })
 	workers.Go(func() { h.Run(ctx) })
 	workers.Go(func() {
 		ticker := time.NewTicker(30 * time.Second)
@@ -140,6 +151,8 @@ func run() error {
 		stop()
 	}
 	workers.Wait()
+	stopMetrics()
+	metrics.Wait()
 	if errors.Is(err, http.ErrServerClosed) {
 		return nil
 	}

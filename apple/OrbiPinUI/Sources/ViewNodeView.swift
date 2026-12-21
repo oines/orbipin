@@ -437,37 +437,26 @@ struct NodeView: View {
         }
     }
 
-    private var usesWidgetURLOnly: Bool {
-        guard env.context == .widget else { return false }
-        switch env.variant {
-        case .widgetSmall, .lockScreenRectangular, .lockScreenCircular, .lockScreenInline:
-            return true
-        default:
-            return false
-        }
-    }
-
     @ViewBuilder
     private func linkView(_ node: LinkNode) -> some View {
         if preview {
             linkLabel(node, active: env.capabilities.links && node.resolvedURL != nil)
         } else if env.capabilities.links, let url = node.resolvedURL {
-            if usesWidgetURLOnly {
-                // Small and Lock Screen widgets ignore inline Link; the widget
-                // attaches the primary link via .widgetURL(_:) instead.
+            // WidgetKit decides whether this family supports separate tap
+            // targets. On single-target surfaces the widgetURL still applies.
+            Link(destination: url) {
                 linkLabel(node, active: true)
-            } else {
-                Link(destination: url) {
-                    linkLabel(node, active: true)
-                }
             }
+            .buttonStyle(.plain)
         } else {
             linkLabel(node, active: false)
         }
     }
 
     private func linkLabel(_ node: LinkNode, active: Bool) -> some View {
-        HStack(spacing: 4) {
+        let primary = active && node.style == .primary
+        let bordered = active && (primary || node.style == .secondary)
+        return HStack(spacing: 4) {
             if let symbol = node.symbol, !symbol.isEmpty {
                 Image(systemName: OrbiSymbol.name(symbol))
                     .accessibilityHidden(true)
@@ -476,7 +465,10 @@ struct NodeView: View {
                 .lineLimit(reflow ? nil : 1)
         }
         .font(.system(.subheadline, design: .default, weight: .medium))
-        .foregroundStyle(active ? env.palette.brand : env.palette.muted)
+        .foregroundStyle(primary ? Color.white : active ? env.palette.brand : env.palette.muted)
+        .padding(.horizontal, bordered ? 12 : 0)
+        .padding(.vertical, bordered ? 6 : 0)
+        .background(env.palette.brand.opacity(primary ? 1 : bordered ? 0.13 : 0), in: Capsule())
     }
 
     private func paletteColor(_ color: SemanticColor) -> Color {

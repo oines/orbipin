@@ -16,6 +16,9 @@ const (
 	Call
 	Reply
 	Finish
+	// WorkerExit is supervisor-to-API only. Relay rejects this frame from
+	// the guest. Older APIs reject unknown frames as execution failures.
+	WorkerExit
 )
 
 const (
@@ -24,6 +27,7 @@ const (
 	maxTraffic = 8 << 20
 )
 
+var ErrWorkerExit = errors.New("sandbox worker exited abnormally")
 var ErrProtocol = errors.New("invalid sandbox protocol")
 var ErrQuota = errors.New("sandbox request limit exceeded")
 

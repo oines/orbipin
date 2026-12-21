@@ -96,7 +96,15 @@ func serveOne(l net.Listener) error {
 		stdin.Close()
 		_, _ = io.CopyN(io.Discard, stdout, 5+2048)
 	}
-	return wait()
+	if err := wait(); err != nil {
+		// Never send command output or process details to the caller.
+		var exit *exec.ExitError
+		if errors.As(err, &exit) {
+			_ = (&sandbox.Wire{Out: client}).Write(sandbox.WorkerExit, nil)
+		}
+		return err
+	}
+	return nil
 }
 
 func next(l net.Listener) (net.Conn, []byte, error) {

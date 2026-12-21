@@ -1,8 +1,7 @@
 name: iOS release
-run-name: iOS ${{ inputs.version || 'main' }} (${{ inputs.build || github.run_number }}) → ${{ github.event_name == 'push' && 'testflight' || inputs.destination }}
+run-name: iOS ${{ inputs.version || 'main' }} (${{ inputs.build }}) → ${{ inputs.destination }}
 
 on:
-  workflow_call:
   workflow_dispatch:
     inputs:
       destination:
@@ -41,12 +40,17 @@ concurrency:
   queue: max
 
 jobs:
-  testflight:
+  verify:
     if: >-
-      github.repository == 'oines/orbipin' && github.ref == 'refs/heads/main' &&
-      (github.event_name == 'push' ||
-       (github.event_name == 'workflow_dispatch' &&
-        (inputs.destination == 'internal' || inputs.destination == 'testflight')))
+      github.event_name == 'workflow_dispatch' && github.repository == 'oines/orbipin' &&
+      github.ref == 'refs/heads/main' && (inputs.destination == 'internal' || inputs.destination == 'testflight')
+    uses: ./.github/workflows/ci.yml
+
+  testflight:
+    needs: verify
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.repository == 'oines/orbipin' &&
+      github.ref == 'refs/heads/main' && (inputs.destination == 'internal' || inputs.destination == 'testflight')
     runs-on: macos-26
     environment: testflight
     timeout-minutes: 45
@@ -64,9 +68,9 @@ jobs:
           xcodegen generate
       - name: Archive, sign and upload to TestFlight
         env:
-          DESTINATION: ${{ github.event_name == 'push' && 'testflight' || inputs.destination }}
-          MANUAL_VERSION: ${{ inputs.version }}
-          MANUAL_BUILD: ${{ inputs.build }}
+          DESTINATION: ${{ inputs.destination }}
+          VERSION: ${{ inputs.version }}
+          BUILD: ${{ inputs.build }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
@@ -74,11 +78,7 @@ jobs:
           IOS_DISTRIBUTION_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_PASSWORD }}
           IOS_APP_PROFILE_BASE64: ${{ secrets.IOS_APP_PROFILE_BASE64 }}
           IOS_WIDGETS_PROFILE_BASE64: ${{ secrets.IOS_WIDGETS_PROFILE_BASE64 }}
-        run: |
-          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
-            export VERSION="$MANUAL_VERSION" BUILD="$MANUAL_BUILD"
-          fi
-          python3 -B apple/scripts/release.py "$DESTINATION"
+        run: python3 -B apple/scripts/release.py "$DESTINATION"
 
   beta:
     if: >-

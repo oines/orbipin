@@ -34,17 +34,21 @@ class AppStore:
 
 
 class ReleaseTests(unittest.TestCase):
-    def test_rejects_untrusted_runs_and_automatic_review_before_reading_secrets(self):
-        for destination, override in [
-            ("testflight", {"GITHUB_EVENT_NAME": "pull_request"}),
-            ("testflight", {"GITHUB_REPOSITORY": "fork/orbipin"}),
-            ("testflight", {"GITHUB_REF": "refs/heads/dev"}),
-            ("testflight", {"GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_REF": "refs/heads/dev"}),
-            ("internal", {}), ("beta", {}), ("appstore", {}),
-        ]:
-            with self.subTest(override, destination=destination), patch.dict("os.environ", PUSH | override, clear=True):
-                with self.assertRaisesRegex(SystemExit, "manual dispatch"):
+    def test_rejects_automatic_and_untrusted_runs_before_reading_secrets(self):
+        for destination in ("testflight", "internal", "beta", "appstore"):
+            for override in [
+                {"GITHUB_EVENT_NAME": "push"}, {"GITHUB_EVENT_NAME": "pull_request"},
+                {"GITHUB_REPOSITORY": "fork/orbipin"}, {"GITHUB_REF": "refs/heads/dev"},
+                {"GITHUB_ACTIONS": "false"},
+            ]:
+                with self.subTest(override, destination=destination), patch.dict("os.environ", DISPATCH | override, clear=True), \
+                        patch.object(release, "setting") as setting, self.assertRaisesRegex(SystemExit, "manual dispatch"):
                     release.main(destination)
+                setting.assert_not_called()
+
+    def test_manual_upload_must_specify_a_build_even_with_a_run_number(self):
+        with patch.dict("os.environ", DISPATCH | {"BUILD": ""}, clear=True), self.assertRaisesRegex(SystemExit, "BUILD"):
+            release.main("testflight")
 
     def test_rejects_ambiguous_identifiers_before_any_upload(self):
         release.validate("1.2.3", "123")
@@ -120,9 +124,10 @@ class ReleaseTests(unittest.TestCase):
         ])
 
 
-PUSH = {"GITHUB_ACTIONS": "true", "GITHUB_REF": "refs/heads/main", "GITHUB_REPOSITORY": "oines/orbipin",
-        "GITHUB_EVENT_NAME": "push", "GITHUB_RUN_NUMBER": "18", "GITHUB_RUN_ATTEMPT": "1",
-        "ASC_KEY_ID": "A" * 10, "ASC_ISSUER_ID": "B" * 36, "ASC_KEY_P8_BASE64": "YQ=="}
+DISPATCH = {"GITHUB_ACTIONS": "true", "GITHUB_REF": "refs/heads/main", "GITHUB_REPOSITORY": "oines/orbipin",
+            "GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_RUN_NUMBER": "199", "GITHUB_RUN_ATTEMPT": "1",
+            "VERSION": "1.1", "BUILD": "18",
+            "ASC_KEY_ID": "A" * 10, "ASC_ISSUER_ID": "B" * 36, "ASC_KEY_P8_BASE64": "YQ=="}
 
 
 def build(state="VALID", audience="APP_STORE_ELIGIBLE", expired=False):
@@ -138,12 +143,10 @@ class DeliveryTests(unittest.TestCase):
             with patch.object(Path, "read_text", return_value=project), self.assertRaises(SystemExit):
                 release.project_version()
 
-    def test_push_uploads_app_store_eligible_build_and_waits_for_internal_group(self):
+    def test_manual_upload_uses_requested_build_and_waits_for_internal_group(self):
         api = Mock(side_effect=[self.apps, self.groups, [], [], build("PROCESSING", audience=None), build(),
                                 [{"id": "unrelated"}], build(), [{"id": "ios"}]])
-        env = PUSH | {"VERSION": "8.8", "BUILD": "199"}
-        with patch.dict("os.environ", env, clear=True), patch.object(release, "apple_api", return_value=api), \
-                patch.object(Path, "read_text", return_value='  MARKETING_VERSION: "1.1" # iOS'), \
+        with patch.dict("os.environ", DISPATCH, clear=True), patch.object(release, "apple_api", return_value=api), \
                 patch.object(release, "upload") as upload, patch("release.time.sleep"):
             release.main("testflight")
         upload.assert_called_once()
@@ -168,7 +171,7 @@ class DeliveryTests(unittest.TestCase):
 
     def test_retry_verifies_existing_build_without_republishing(self):
         api = Mock(side_effect=[self.apps, self.groups, build(), [{"id": "ios"}]])
-        with patch.dict("os.environ", PUSH | {"GITHUB_RUN_ATTEMPT": "2"}, clear=True), \
+        with patch.dict("os.environ", DISPATCH | {"GITHUB_RUN_ATTEMPT": "2"}, clear=True), \
                 patch.object(release, "apple_api", return_value=api), patch.object(release, "upload") as upload:
             release.main("testflight")
         upload.assert_not_called()

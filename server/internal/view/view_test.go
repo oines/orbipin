@@ -289,3 +289,36 @@ func TestLiveActivityStartEnvelopeLimit(t *testing.T) {
 		t.Fatalf("start size not enforced: %v", err)
 	}
 }
+
+func TestOpenURLActionsAndActivityProjection(t *testing.T) {
+	raw := json.RawMessage(`{"version":2,"data":{"target":"custom://","style":"primary"},
+ "onTap":{"url":{"$ref":"target"}},
+ "root":{"type":"vstack","children":[
+ {"type":"link","label":"Open","style":{"$ref":"style"},"url":{"$ref":"target"}},
+ {"type":"button","label":"Retry","actionId":"retry"}
+ ]},"variants":{"widgetSmall":{"type":"text","text":"Small"}}}`)
+	if err := Validate(raw); err != nil {
+		t.Fatal(err)
+	}
+	projected, err := LiveActivityView(raw)
+	if err != nil || Validate(projected) != nil || !strings.Contains(string(projected), `"onTap"`) || strings.Contains(string(projected), "widgetSmall") {
+		t.Fatal("activity lost whole-card URL or retained widget")
+	}
+	long := json.RawMessage(`{"version":2,"onTap":{"url":"myapp://host/` + strings.Repeat("x", 3900) + `"},"root":{"type":"text","text":"foo"}}`)
+	if Validate(long) != nil || CheckLiveActivitySize("id", "Title", long, 1, "now") == nil {
+		t.Fatal("whole-card URL ignored in ActivityKit budget")
+	}
+	for _, v := range []string{
+		`{"version":2,"onTap":null,"root":{"type":"text","text":"ok"}}`,
+		`{"version":2,"onTap":{"url":"myapp://","actionId":"x"},"root":{"type":"text","text":"ok"}}`,
+		`{"version":2,"data":{"target":"javascript:sensitive"},"onTap":{"url":{"$ref":"target"}},"root":{"type":"text","text":"ok"}}`,
+		`{"version":2,"data":{"target":"data:sensitive"},"root":{"type":"link","label":"Go","url":{"$ref":"target"}}}`,
+		`{"version":2,"root":{"type":"link","label":"Go","url":"myapp://","style":"invalid"}}`,
+		`{"version":2,"root":{"type":"button","label":"Go","url":"myapp://","actionId":"go"}}`,
+		`{"version":2,"root":{"type":"image","source":{"kind":"url","url":"myapp://"},"frame":{"width":40,"height":40}}}`,
+	} {
+		if err := Validate(json.RawMessage(v)); err == nil || strings.Contains(err.Error(), "sensitive") {
+			t.Fatalf("accepted or leaked invalid document: %v", err)
+		}
+	}
+}

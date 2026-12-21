@@ -10,6 +10,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/orbipin/orbipin/server/internal/opsmetrics"
 )
 
 const (
@@ -23,6 +25,7 @@ func (h *programHost) Fetch(ctx context.Context, rawURL string, opts map[string]
 		return nil, errors.New("fetch: invalid URL")
 	}
 	if err := validateFetchURL(u, h.program.Permissions.HTTP); err != nil {
+		h.fetchStats.Blocked++
 		return nil, err
 	}
 	method := http.MethodGet
@@ -53,6 +56,7 @@ func (h *programHost) Fetch(ctx context.Context, rawURL string, opts map[string]
 	}
 	authenticated, err := h.authorizeFetch(req, opts)
 	if err != nil {
+		h.fetchStats.Blocked++
 		return nil, err
 	}
 	base := h.client
@@ -64,7 +68,11 @@ func (h *programHost) Fetch(ctx context.Context, rawURL string, opts map[string]
 		if authenticated {
 			return http.ErrUseLastResponse
 		}
-		return checkFetchRedirect(next, via, h.program.Permissions.HTTP)
+		err := checkFetchRedirect(next, via, h.program.Permissions.HTTP)
+		if err != nil {
+			h.fetchStats.Blocked++
+		}
+		return err
 	}
 	// A remote write can succeed even when the client never sees the reply.
 	if !readMethod(method) {
@@ -73,8 +81,20 @@ func (h *programHost) Fetch(ctx context.Context, rawURL string, opts map[string]
 		}
 		h.externalWrite = true
 	}
+	// One application-level request, independent of redirects and transport
+	// retries. Rejecting a URL before client.Do is counted only as blocked.
+	h.fetchStats.Attempts++
+	ok := false
+	defer func() {
+		if !ok {
+			h.fetchStats.Failed++
+		}
+	}()
 	resp, err := client.Do(req)
 	if err != nil {
+		if errors.Is(err, errInvalidTarget) || errors.Is(err, errRestrictedTarget) || errors.Is(err, errOwnTarget) {
+			h.fetchStats.Blocked++
+		}
 		if authenticated {
 			return nil, errors.New("fetch: authenticated request failed")
 		}
@@ -89,10 +109,12 @@ func (h *programHost) Fetch(ctx context.Context, rawURL string, opts map[string]
 	defer resp.Body.Close()
 	limited := io.LimitReader(resp.Body, maxFetchResponseBytes+1)
 	data, err := io.ReadAll(limited)
+	h.fetchStats.ResponseBytes += int64(len(data))
 	if err != nil {
 		return nil, fmt.Errorf("fetch: read body: %w", err)
 	}
 	if len(data) > maxFetchResponseBytes {
+		opsmetrics.Local.Limit()
 		return nil, fmt.Errorf("fetch: response exceeds %d bytes", maxFetchResponseBytes)
 	}
 	if authenticated && h.containsSecret(string(data)) {
@@ -104,6 +126,7 @@ func (h *programHost) Fetch(ctx context.Context, rawURL string, opts map[string]
 			headers[k] = strings.Join(vals, ", ")
 		}
 	}
+	ok = resp.StatusCode < 400
 	return map[string]any{"status": resp.StatusCode, "headers": headers, "body": string(data)}, nil
 }
 

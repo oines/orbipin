@@ -20,6 +20,7 @@ func (srv *Server) handleInstallExample(w http.ResponseWriter, r *http.Request, 
 	}
 	result, err := srv.svc.InstallExample(r.PathValue("id"), language)
 	if err != nil {
+		srv.svc.Store.ObserveRequest("example_failed")
 		srv.writeErr(w, err)
 		return
 	}

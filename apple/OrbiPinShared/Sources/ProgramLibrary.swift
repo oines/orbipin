@@ -76,13 +76,6 @@ struct ProgramLibrary: View {
             }
         }
         .environmentObject(session)
-        .environment(\.openURL, OpenURLAction { url in
-            if case .surface(let id) = WidgetLinks.route(for: url) {
-                pendingSurfaceID = id
-                return .handled
-            }
-            return .systemAction
-        })
         .tint(AppStyle.brand)
         .task { await loadPrograms() }
         .onAppear { openPendingSurface() }

@@ -5,6 +5,7 @@ import (
 	"log"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/orbipin/orbipin/server/internal/apns"
 	"github.com/orbipin/orbipin/server/internal/model"
 	"github.com/orbipin/orbipin/server/internal/store"
@@ -36,15 +37,29 @@ func (d *dispatcher) sendNotification(ctx context.Context, n store.NotificationD
 	if reason == "" && !d.push.Configured() {
 		reason = "APNs not configured"
 	}
+	var payload []byte
 	if reason == "" {
-		payload, err := apns.AlertPayload(n.Title, n.Body)
-		if err != nil {
-			return err
+		var err error
+		if n.HasAction {
+			var id uuid.UUID
+			if id, err = uuid.Parse(n.ID); err == nil {
+				payload, err = apns.AlertPayloadWithAction(n.Title, n.Body, id)
+			}
+		} else {
+			payload, err = apns.AlertPayloadWithURL(n.Title, n.Body, n.TapURL)
 		}
+		if err != nil {
+			// Never deliver a malformed action or retry an invalid payload.
+			reason, level = "invalid notification payload", "warn"
+		}
+	}
+	if reason == "" {
 		size = len(payload)
-		data["apnsId"] = n.ID
+		if !n.HasAction {
+			data["apnsId"] = n.ID
+		}
 		req, cancel := context.WithTimeout(ctx, 15*time.Second)
-		err = d.push.Send(req, n.Token, payload, apns.SendOptions{
+		err := d.push.Send(req, n.Token, payload, apns.SendOptions{
 			NotificationID: n.ID, PushType: "alert", Topic: d.push.Topic(), Priority: "10",
 		})
 		cancel()
@@ -62,6 +77,7 @@ func (d *dispatcher) sendNotification(ctx context.Context, n store.NotificationD
 			status = "sent"
 		}
 	}
+	n.Accepted = status == "sent"
 	if err := d.db.CompleteNotification(n, retryAt); err != nil {
 		return err
 	}

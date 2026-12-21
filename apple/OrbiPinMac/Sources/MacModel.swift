@@ -6,11 +6,15 @@ import WidgetKit
 @MainActor
 final class MacModel: ObservableObject {
     let session: DeviceSession
+    let links = LinkRouter()
     private var cancellables = Set<AnyCancellable>()
 
     init() {
         let session = DeviceSession()
         self.session = session
+        links.objectWillChange
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &cancellables)
         session.objectWillChange
             .sink { [weak self] _ in
                 self?.objectWillChange.send()

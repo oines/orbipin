@@ -52,7 +52,7 @@ func (s *Store) DeleteProgram(id string) (int, error) {
 	}
 	// Keep only an opaque job counter until the hourly quota window closes.
 	for _, q := range []string{
-		"UPDATE notification_outbox SET due=NULL,title='',body='',device_id=NULL,route_hash='',key_hash='',version_id='' WHERE program_id=?",
+		"UPDATE notification_outbox SET due=NULL,title='',body='',tap_url='',tap_trigger='',tap_params='',tap_state='',device_id=NULL,route_hash='',key_hash='',version_id='' WHERE program_id=?",
 		"DELETE FROM events WHERE program_id=?",
 		"DELETE FROM programs WHERE id=?",
 	} {

@@ -24,13 +24,14 @@ type Target struct {
 
 func Targets(sf model.Surface) ([]Target, error) {
 	// Bound depth, node count and data types before walking any draft.
-	if err := view.Validate(sf.View); err != nil {
+	prepared, err := view.Prepare(sf.View)
+	if err != nil {
 		return nil, err
 	}
-	// Decode into the same map shape as view.Validate. A struct with map
+	// Decode into the same map shape as view.Prepare. A struct with map
 	// fields would merge duplicate root objects instead of keeping the last.
 	var doc Node
-	if err := json.Unmarshal(sf.View, &doc); err != nil {
+	if err := json.Unmarshal(prepared, &doc); err != nil {
 		return nil, err
 	}
 	root := doc["root"].(Node)

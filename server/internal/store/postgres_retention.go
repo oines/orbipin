@@ -104,6 +104,14 @@ func (s *Store) pruneHistory(ctx context.Context, beforeMs int64) error {
 	if _, err = tx.ExecContext(ctx, "DELETE FROM notification_outbox WHERE created_at <= $1", time.Now().Add(-notificationWindow).UnixMilli()); err != nil {
 		return err
 	}
+	cutoff := time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, -30).UnixMilli()
+	if _, err = tx.ExecContext(ctx, "DELETE FROM ops_usage WHERE day_ms < $1", cutoff); err != nil {
+		return err
+	}
+	day := time.Now().UnixMilli() / 86400000
+	if _, err = tx.ExecContext(ctx, "DELETE FROM product_days WHERE day_no < $1", day-62); err != nil {
+		return err
+	}
 	for _, stmt := range pruneLogs {
 		if _, err = tx.ExecContext(ctx, stmt, beforeMs, maxHistoryRows); err != nil {
 			return err

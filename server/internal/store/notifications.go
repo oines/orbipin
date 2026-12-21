@@ -36,6 +36,18 @@ func queueNotification(tx *transaction, job model.Job, version string, alert mod
 	if err := json.Unmarshal([]byte(raw), &perms); err != nil || !perms.Notifications {
 		return errors.New("notifications permission required")
 	}
+	var trigger, params, state string
+	if tap := alert.OnTap; tap != nil && tap.ActionID != "" {
+		id, err := tx.notificationTrigger(job.ProgramID, tap.ActionID)
+		if err != nil {
+			return err
+		}
+		raw, err := json.Marshal(tap.Params)
+		if err != nil {
+			return err
+		}
+		trigger, params, state = id, string(raw), "pending"
+	}
 	if _, err := tx.Exec("DELETE FROM notification_outbox WHERE created_at<=?", now-notificationWindow.Milliseconds()); err != nil {
 		return err
 	}
@@ -72,16 +84,16 @@ func queueNotification(tx *transaction, job model.Job, version string, alert mod
 		return err
 	}
 	const insert = `INSERT INTO notification_outbox
-		(id,job_id,program_id,version_id,key_hash,created_at,device_id,route_hash,title,body,due)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?)`
+		(id,job_id,program_id,version_id,key_hash,created_at,device_id,route_hash,title,body,tap_url,tap_trigger,tap_params,tap_state,due)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
 	if len(routes) == 0 {
 		// Preserve deduplication and emit a skipped receipt. Never send past
 		// notifications to a device that signs in or opts in later.
-		_, err := tx.Exec(insert, uuid.NewString(), job.ID, job.ProgramID, version, key, now, nil, "", "", "", now)
+		_, err := tx.Exec(insert, uuid.NewString(), job.ID, job.ProgramID, version, key, now, nil, "", "", "", "", "", "", "", now)
 		return err
 	}
 	for hash, device := range routes {
-		if _, err := tx.Exec(insert, uuid.NewString(), job.ID, job.ProgramID, version, key, now, device, hash, alert.Title, alert.Body, now); err != nil {
+		if _, err := tx.Exec(insert, uuid.NewString(), job.ID, job.ProgramID, version, key, now, device, hash, alert.Title, alert.Body, alert.TapURL(), trigger, params, state, now); err != nil {
 			return err
 		}
 	}
@@ -90,7 +102,8 @@ func queueNotification(tx *transaction, job model.Job, version string, alert mod
 
 type NotificationDelivery struct {
 	ID, JobID, ProgramID, DeviceID string
-	Token, Title, Body             string
+	Token, Title, Body, TapURL     string
+	HasAction, Accepted            bool
 	Attempt                        int
 	leaseUntil                     int64
 	SkipReason                     string
@@ -109,11 +122,11 @@ func (s *Store) ClaimNotification(now int64) (*NotificationDelivery, error) {
 	var route string
 	var current bool
 	err = tx.QueryRow(`SELECT o.id,o.job_id,coalesce(o.program_id,''),coalesce(o.device_id,''),
-		o.title,o.body,o.created_at,o.attempts,o.route_hash,coalesce(d.app_push_token,''),
+		o.title,o.body,o.tap_url,o.tap_state='pending',o.created_at,o.attempts,o.route_hash,coalesce(d.app_push_token,''),
 		coalesce(p.enabled=1 AND o.version_id=(SELECT id FROM program_versions WHERE program_id=p.id ORDER BY version DESC LIMIT 1),false)
 		FROM notification_outbox o LEFT JOIN devices d ON d.id=o.device_id AND d.revoked_at IS NULL
 		LEFT JOIN programs p ON p.id=o.program_id
-		WHERE o.due<=? ORDER BY o.due,o.id LIMIT 1`, now).Scan(&n.ID, &n.JobID, &n.ProgramID, &n.DeviceID, &n.Title, &n.Body, &created, &n.Attempt, &route, &n.Token, &current)
+		WHERE o.due<=? ORDER BY o.due,o.id LIMIT 1`, now).Scan(&n.ID, &n.JobID, &n.ProgramID, &n.DeviceID, &n.Title, &n.Body, &n.TapURL, &n.HasAction, &created, &n.Attempt, &route, &n.Token, &current)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -130,25 +143,36 @@ func (s *Store) ClaimNotification(now int64) (*NotificationDelivery, error) {
 	case n.Token == "" || route != HashToken(strings.ToLower(n.Token)):
 		n.SkipReason = "app push route unavailable"
 	}
+	lease := "UPDATE notification_outbox SET attempts=?,due=? WHERE id=?"
 	if n.SkipReason != "" {
-		n.Token, n.Title, n.Body = "", "", ""
+		// Scrub undeliverable contents now, even if the worker stops before
+		// writing its receipt. An interrupted skip can never recover the URL.
+		n.Token, n.Title, n.Body, n.TapURL, n.HasAction = "", "", "", "", false
+		lease = "UPDATE notification_outbox SET attempts=?,due=?,title='',body='',tap_url='',tap_trigger='',tap_params='',tap_state='',route_hash='' WHERE id=?"
 	}
 	n.Attempt++
 	n.leaseUntil = now + notificationLease.Milliseconds()
-	if _, err := tx.Exec("UPDATE notification_outbox SET attempts=?,due=? WHERE id=?", n.Attempt, n.leaseUntil, n.ID); err != nil {
+	if _, err := tx.Exec(lease, n.Attempt, n.leaseUntil, n.ID); err != nil {
 		return nil, err
 	}
 	return &n, tx.Commit()
 }
 
-// Fence late acknowledgements by attempt. No title, body or token is retained
+// Fence late acknowledgements by attempt. No title, body, URL or token is retained
 // for deduplication. A crashed worker can only reclaim within the retry budget.
 func (s *Store) CompleteNotification(n NotificationDelivery, retryAt int64) error {
 	if retryAt > 0 && n.SkipReason == "" && n.Attempt < notificationAttempts {
 		_, err := s.db.Exec("UPDATE notification_outbox SET due=? WHERE id=? AND attempts=? AND due=?", retryAt, n.ID, n.Attempt, n.leaseUntil)
 		return err
 	}
-	_, err := s.db.Exec(`UPDATE notification_outbox SET due=NULL,title='',body='',route_hash=''
+	if n.Accepted && n.HasAction && n.SkipReason == "" {
+		// Do not recreate a capability that was invalidated or used while
+		// this delivery was in flight. Preserve only the route fingerprint.
+		_, err := s.db.Exec(`UPDATE notification_outbox SET due=NULL,title='',body='',tap_url='',tap_state='sent'
+			WHERE id=? AND attempts=? AND due=? AND tap_state='pending'`, n.ID, n.Attempt, n.leaseUntil)
+		return err
+	}
+	_, err := s.db.Exec(`UPDATE notification_outbox SET due=NULL,title='',body='',tap_url='',tap_trigger='',tap_params='',tap_state='',route_hash=''
 		WHERE id=? AND attempts=? AND due=?`, n.ID, n.Attempt, n.leaseUntil)
 	return err
 }

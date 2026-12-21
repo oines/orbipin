@@ -7,10 +7,12 @@ WITH device AS (
     SELECT count(*) > 0 AS issued, count(last_used_at) > 0 AS used
     FROM tokens WHERE workspace_id=$1 AND kind='agent'
 ), card AS (
-    SELECT min(s.created_at) AS published,
+    SELECT least(min(s.created_at), (SELECT first_ms FROM product_first
+               WHERE workspace_id=$1 AND kind='card')) AS published,
            count(*) FILTER (WHERE s.status='active' AND (s.expires_at IS NULL OR s.expires_at>$2)
-               AND coalesce(p.paused,0)=0 AND coalesce(p.removed,0)=0) > 0 AS active
+               AND coalesce(pr.enabled,1)=1 AND coalesce(p.paused,0)=0 AND coalesce(p.removed,0)=0) > 0 AS active
     FROM surfaces s LEFT JOIN card_preferences p USING (workspace_id,card_id)
+    LEFT JOIN programs pr ON pr.workspace_id=s.workspace_id AND pr.id=s.program_id
     WHERE s.workspace_id=$1
 ), processed AS (
     SELECT count(*) FILTER (WHERE status='done') AS done,

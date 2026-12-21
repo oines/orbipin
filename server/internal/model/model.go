@@ -50,9 +50,25 @@ type Permissions struct {
 
 // Notification describes an alert staged by a program for this invocation.
 type Notification struct {
-	Key   string `json:"key"`
-	Title string `json:"title"`
-	Body  string `json:"body"`
+	Key   string           `json:"key"`
+	Title string           `json:"title"`
+	Body  string           `json:"body"`
+	OnTap *NotificationTap `json:"onTap,omitempty"`
+}
+
+// NotificationTap represents exactly one destination. Action parameters
+// stay on the server. The device receives only an opaque delivery reference.
+type NotificationTap struct {
+	URL      string            `json:"url,omitempty"`
+	ActionID string            `json:"actionId,omitempty"`
+	Params   map[string]string `json:"params,omitempty"`
+}
+
+func (n Notification) TapURL() string {
+	if n.OnTap == nil {
+		return ""
+	}
+	return n.OnTap.URL
 }
 
 func DefaultPermissions() Permissions {

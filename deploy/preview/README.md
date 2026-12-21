@@ -9,7 +9,7 @@ Agent 会从自己的运行环境选择一个独立可执行文件。Linux、mac
 go test -tags orbipin_check ./server/cmd/orbipin-check ./server/internal/preview
 ```
 
-把 `bin/preview` 中的六个平台子目录上传到服务器的新版本目录。校验每个文件的 SHA-256，与构建输出比对。目录和文件使用 root 所有，权限分别为 0755 和 0644。只有工具根路径可以是符号链接。将 `/opt/orbipin/preview` 原子切换到新目录，再重启 API。服务启动时把链接解析成固定目录并计算下载摘要。在重启通过健康检查前保留旧版本。工具更新独立于服务端发布。
+默认情况下 `deploy/build.sh` 将六个平台的工具一并打包，服务端在启动时从同一版本的 `preview/` 目录加载它们。只有明确配置了独立的 `ORBIPIN_PREVIEW_TOOLS` 才需要手动部署。此时把 `bin/preview` 中的六个平台子目录上传到服务器的新版本目录。校验每个文件的 SHA-256，与构建输出比对。目录和文件使用 root 所有，权限分别为 0755 和 0644。只有工具根路径可以是符号链接。将 `/opt/orbipin/preview` 原子切换到新目录，再重启 API。服务启动时把链接解析成固定目录并计算下载摘要。在重启通过健康检查前保留旧版本。默认随 API 发布的工具会一起回滚。
 
 - `GET /api/v1/tools/preview` 返回可用平台和每个文件的名称、大小与 SHA-256。
 - `GET /api/v1/tools/preview/{platform}` 返回对应平台的单个文件。两个接口都只接受有效 Agent 令牌。

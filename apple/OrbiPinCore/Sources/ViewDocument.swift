@@ -602,24 +602,68 @@ public struct ToggleNode: Codable, Equatable, Hashable, Sendable {
     }
 }
 
+/// URLs never carry executable program actions. Only a document supplied by
+/// the authenticated workspace can provide an action and its parameters.
+public enum TapAction: Encodable, Equatable, Hashable, Sendable {
+    case url(String)
+    case action(actionId: String, params: [String: String]?)
+
+    public init(url: String) { self = .url(url) }
+
+    public var resolvedURL: URL? {
+        guard case .url(let raw) = self else { return nil }
+        return WidgetLinks.destination(raw)
+    }
+
+    init?(_ resolved: JSONValue) {
+        guard case .object(let fields) = resolved else { return nil }
+        if case .string(let raw)? = fields["url"], fields.count == 1 {
+            self = .url(raw)
+            return
+        }
+        guard fields.keys.allSatisfy({ $0 == "actionId" || $0 == "params" }),
+              case .string(let id)? = fields["actionId"], id.utf8.count <= 80,
+              !id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        var params: [String: String]?
+        if let raw = fields["params"] {
+            guard case .object(let values) = raw, values.count <= 16 else { return nil }
+            var strings = [String: String]()
+            for (key, value) in values {
+                guard key.utf8.count <= 64, case .string(let s) = value, s.utf8.count <= 256 else { return nil }
+                strings[key] = s
+            }
+            params = strings
+        }
+        self = .action(actionId: id, params: params)
+    }
+
+    private enum CodingKeys: String, CodingKey { case url, actionId, params }
+
+    public func encode(to encoder: Encoder) throws {
+        var out = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .url(let raw): try out.encode(raw, forKey: .url)
+        case .action(let id, let params):
+            try out.encode(id, forKey: .actionId)
+            try out.encodeIfPresent(params, forKey: .params)
+        }
+    }
+}
+
 public struct LinkNode: Codable, Equatable, Hashable, Sendable {
     public var label: String
     public var url: String
     public var symbol: String?
+    public var style: ActionButtonStyle?
 
-    public init(label: String, url: String, symbol: String? = nil) {
+    public init(label: String, url: String, symbol: String? = nil, style: ActionButtonStyle? = nil) {
         self.label = label
         self.url = url
         self.symbol = symbol
+        self.style = style
     }
 
-    public static let allowedSchemes: Set<String> = ["https", "http", "orbipin", "mailto", "tel"]
-
-    public var resolvedURL: URL? {
-        guard let url = URL(string: url), let scheme = url.scheme?.lowercased(),
-              Self.allowedSchemes.contains(scheme) else { return nil }
-        return url
-    }
+    public var resolvedURL: URL? { WidgetLinks.destination(url) }
 }
 
 // MARK: - Node
@@ -905,34 +949,38 @@ public struct ViewDocument: Equatable, Hashable, Sendable {
     public var version: Int
     public var root: ViewNode
     public var variants: ViewVariants?
+    public private(set) var onTap: TapAction?
 
     /// Original JSON as received from the server (including `data`, `$ref` bindings
     /// and `when` conditions). Retained so re-encoding for Live Activity matches the
     /// server's 4 KB size accounting byte-for-byte instead of expanding bound values.
     private var rawJSON: JSONValue?
 
-    public init(version: Int = 2, root: ViewNode, variants: ViewVariants? = nil) {
+    public init(version: Int = 2, root: ViewNode, variants: ViewVariants? = nil, onTap: TapAction? = nil) {
         self.version = version
         self.root = root
         self.variants = variants
+        self.onTap = onTap
         self.rawJSON = nil
     }
 
-    init(version: Int, root: ViewNode, variants: ViewVariants?, rawJSON: JSONValue?) {
+    init(version: Int, root: ViewNode, variants: ViewVariants?, onTap: TapAction?, rawJSON: JSONValue?) {
         self.version = version
         self.root = root
         self.variants = variants
+        self.onTap = onTap
         self.rawJSON = rawJSON
     }
 
     public static func == (lhs: ViewDocument, rhs: ViewDocument) -> Bool {
-        lhs.version == rhs.version && lhs.root == rhs.root && lhs.variants == rhs.variants
+        lhs.version == rhs.version && lhs.root == rhs.root && lhs.variants == rhs.variants && lhs.onTap == rhs.onTap
     }
 
     public func hash(into hasher: inout Hasher) {
         hasher.combine(version)
         hasher.combine(root)
         hasher.combine(variants)
+        hasher.combine(onTap)
     }
 
     /// Returns the node to render for a presentation variant using the protocol
@@ -1007,6 +1055,7 @@ public struct ViewDocument: Equatable, Hashable, Sendable {
             version: version,
             root: root,
             variants: selectedVariants,
+            onTap: onTap,
             rawJSON: rawJSON.flatMap(Self.liveActivityRaw)
         )
     }
@@ -1021,7 +1070,7 @@ public struct ViewDocument: Equatable, Hashable, Sendable {
     private static func liveActivityRaw(_ raw: JSONValue) -> JSONValue? {
         guard case .object(let document) = raw else { return nil }
         var output: [String: JSONValue] = [:]
-        for key in ["version", "data", "root"] {
+        for key in ["version", "data", "root", "onTap"] {
             if let value = document[key] {
                 output[key] = value
             }
@@ -1042,6 +1091,7 @@ extension ViewDocument: Codable {
         case data
         case root
         case variants
+        case onTap
     }
 
     public init(from decoder: Decoder) throws {
@@ -1071,6 +1121,11 @@ extension ViewDocument: Codable {
             )
         }
         root = try ViewResolver.decodeNode(resolvedRoot)
+
+        if let raw = try container.decodeIfPresent(JSONValue.self, forKey: .onTap) {
+            rawDocument["onTap"] = raw
+            onTap = TapAction(try ViewResolver.resolveValue(raw, data: data))
+        }
 
         if let rawVariants = try container.decodeIfPresent(JSONValue.self, forKey: .variants), rawVariants != .null {
             guard case .object(let obj) = rawVariants else {
@@ -1104,6 +1159,7 @@ extension ViewDocument: Codable {
         try container.encode(version, forKey: .version)
         try container.encode(root, forKey: .root)
         try container.encodeIfPresent(variants, forKey: .variants)
+        try container.encodeIfPresent(onTap, forKey: .onTap)
     }
 }
 
@@ -1144,6 +1200,27 @@ enum ViewResolver {
         for key in object.keys where !structuralKeys.contains(key) {
             if let value = object[key] {
                 object[key] = try resolveValue(value, data: data)
+            }
+        }
+        // The service normalizes these aliases before publication. Offline
+        // previews can also receive a program's unnormalized authoring JSON.
+        if case .string(let kind)? = object["type"], kind == "link" || kind == "button" {
+            if let nested = object.removeValue(forKey: "onTap") {
+                guard case .object(let fields) = nested, TapAction(nested) != nil,
+                      object["url"] == nil, object["actionId"] == nil, object["params"] == nil else {
+                    throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "Conflicting tap targets"))
+                }
+                object.merge(fields) { existing, _ in existing }
+            }
+            if object["url"] != nil, object["actionId"] != nil || object["params"] != nil {
+                throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "Conflicting tap targets"))
+            }
+            if kind == "button", object["url"] != nil {
+                object["type"] = .string("link")
+                if object["style"] == nil { object["style"] = .string("secondary") }
+            } else if kind == "link", object["actionId"] != nil {
+                object["type"] = .string("button")
+                if object["style"] == nil { object["style"] = .string("plain") }
             }
         }
         return .object(object)

@@ -139,6 +139,11 @@ public extension CompactLayout {
     }
 }
 
+public extension ViewNode {
+    /// A whole-card button must not contain another button, toggle or link.
+    var containsControl: Bool { isControl || kind.children.contains(where: \.containsControl) }
+}
+
 private extension ViewNode {
     var reservedWidth: Int {
         let children = kind.children
@@ -163,8 +168,6 @@ private extension ViewNode {
         default: return false
         }
     }
-
-    var containsControl: Bool { isControl || kind.children.contains(where: \.containsControl) }
 
     func tightened(widthScale: Double = 1, shorten: Bool = false) -> ViewNode {
         if isControl { return self }

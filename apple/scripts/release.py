@@ -402,17 +402,12 @@ def submit(request, version, build):
 
 
 def main(destination):
-    event = os.environ.get("GITHUB_EVENT_NAME")
-    automatic = event == "push" and destination == "testflight"
     require(os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("GITHUB_REF") == "refs/heads/main"
             and os.environ.get("GITHUB_REPOSITORY") == "oines/orbipin"
-            and (automatic or event == "workflow_dispatch"),
-            "Requires a manual dispatch or TestFlight release on push to oines/orbipin main")
+            and os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch",
+            "Requires a manual dispatch on oines/orbipin main")
     require(destination in ("internal", "testflight", "beta", "appstore"), "Unexpected release destination")
-    if automatic:
-        version, build = project_version(), os.environ.get("GITHUB_RUN_NUMBER", "")
-        require(re.fullmatch(r"[1-9][0-9]*", build), "Invalid GitHub run number")
-    elif destination in ("internal", "testflight"):
+    if destination in ("internal", "testflight"):
         version = os.environ.pop("VERSION", "").strip() or project_version()
         build = setting("BUILD")
     else:

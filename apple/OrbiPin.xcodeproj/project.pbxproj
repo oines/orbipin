@@ -28,6 +28,7 @@
 		20A1D1136C0CE6D0BB1E10A9 /* OrbiPinCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = ECAD64306D6AD6AAC4682AB4 /* OrbiPinCore.framework */; };
 		21B3805CAF42BCBA54C565C0 /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = 3F79C2FC1CF4A5253F408DD3 /* Localizable.strings */; };
 		22ABEF903657FAF43921631E /* AppStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB6A31387FE8C69CBF1D00B7 /* AppStyle.swift */; };
+		25D59A71C4367675923711DB /* LinkRouter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A8ED219990C809A2FF3C61C /* LinkRouter.swift */; };
 		268093ED0FF369B709529731 /* OrbiSymbol.swift in Sources */ = {isa = PBXBuildFile; fileRef = D45FA0CF25CF188130592490 /* OrbiSymbol.swift */; };
 		2856A7178712C80D537F05A9 /* JSONValue.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F77456D50695BEE76715B4E /* JSONValue.swift */; };
 		28A483521B1D264256411282 /* ScheduleDescription.swift in Sources */ = {isa = PBXBuildFile; fileRef = D35BD2508FFC9EC87C0A334F /* ScheduleDescription.swift */; };
@@ -48,6 +49,7 @@
 		4739C26C52B2F31C51694563 /* StarterCards.json in Resources */ = {isa = PBXBuildFile; fileRef = BDF524362292554CD78962B7 /* StarterCards.json */; };
 		47B24E8E1B88205E6867CA78 /* OrbiPinUI.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = E5C8B3F0A95EF8714216F0EA /* OrbiPinUI.framework */; };
 		4804ED0D5CE21CBEBCE30621 /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = 36C0D902F8AFE776772F3D80 /* Localizable.strings */; };
+		4901AB0DFE849F2A2D16B748 /* NotificationTap.swift in Sources */ = {isa = PBXBuildFile; fileRef = FDD04E711100474CA7A2F185 /* NotificationTap.swift */; };
 		4AB88B9CA5500DD62304DCD3 /* OrbiPalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF091A68063B62B4FFC81DB1 /* OrbiPalette.swift */; };
 		4D607C985CA3594D6F7474B4 /* OrbiPinError.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1490BB63B20CE6DE88DB676 /* OrbiPinError.swift */; };
 		4E4EFFE3A38802B89E07B750 /* CardTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C638EBDBC29CBB0F12D3F080 /* CardTests.swift */; };
@@ -109,6 +111,7 @@
 		9EC876A9BAE4D76840A28A1B /* Brand.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 9B5C1919CFF9676D51582A57 /* Brand.xcassets */; };
 		9EF23199C2C2F25E01B8A3F0 /* ManagementUI.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6ED6F4E86900C7EA3411A94E /* ManagementUI.swift */; };
 		A03F8B3596D1D2175BA2FFDC /* DeviceSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF55C4FCF2ECA72546E165BE /* DeviceSettings.swift */; };
+		A06FC6B7570AB5533B403964 /* LinkRouter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A8ED219990C809A2FF3C61C /* LinkRouter.swift */; };
 		A12C5F87019EF6C860F41BA5 /* OrbiPinSurfaceWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = B398647928D42D3B388A1D1A /* OrbiPinSurfaceWidget.swift */; };
 		A18B4D7F321CEAC2A4A30018 /* ImageCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 92034D17A58BF9C32163F913 /* ImageCache.swift */; };
 		A2854128D5CBCB84367C86DC /* ViewCapabilities.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D00DAA26E2C4A869716F3B6 /* ViewCapabilities.swift */; };
@@ -424,6 +427,7 @@
 		6F7A0F198F803429228AED5D /* OrbiPinApp.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = OrbiPinApp.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		703274E0065F16531EA42A55 /* AutomationDetail.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutomationDetail.swift; sourceTree = "<group>"; };
 		7346D44A3932BC78B7E90728 /* ScheduleDescriptionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduleDescriptionTests.swift; sourceTree = "<group>"; };
+		7A8ED219990C809A2FF3C61C /* LinkRouter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LinkRouter.swift; sourceTree = "<group>"; };
 		7C9DA713D5351B2C651F80DB /* Cards.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Cards.swift; sourceTree = "<group>"; };
 		7F39D5C70BCFC16AA880C709 /* OrbiPinMacWidgetBundle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrbiPinMacWidgetBundle.swift; sourceTree = "<group>"; };
 		817C79B2A3610EB1960407B4 /* OrbiPinMacWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = OrbiPinMacWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -485,6 +489,7 @@
 		F39B74F861E1204AB500594A /* DeviceSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceSession.swift; sourceTree = "<group>"; };
 		F482C01238E8C35B29AC001F /* ManagementClientTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManagementClientTests.swift; sourceTree = "<group>"; };
 		FCF09A106E4F8C6C4F5AA00C /* WidgetSnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetSnapshot.swift; sourceTree = "<group>"; };
+		FDD04E711100474CA7A2F185 /* NotificationTap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationTap.swift; sourceTree = "<group>"; };
 		FF52B4D5F141D30B5CDE9A28 /* OrbiPinMac.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = OrbiPinMac.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
@@ -679,6 +684,7 @@
 				B90F7C24764C1AA0A1D48DEE /* CredentialList.swift */,
 				DF55C4FCF2ECA72546E165BE /* DeviceSettings.swift */,
 				07303AA4B3A31C4E09834D63 /* InteractiveContent.swift */,
+				7A8ED219990C809A2FF3C61C /* LinkRouter.swift */,
 				8ECC77DC4A0795AF39982946 /* ManagedDevices.swift */,
 				6ED6F4E86900C7EA3411A94E /* ManagementUI.swift */,
 				5BF65052F630BBBE5F7B3AFB /* ProgramGrid.swift */,
@@ -786,6 +792,7 @@
 				E2E8D19739C4CE78F4258636 /* AppModel.swift */,
 				DB1AC29E43DD21477B4409F5 /* LiveActivityManager.swift */,
 				95730D02125BFF66F52198B8 /* NotificationAuthorization.swift */,
+				FDD04E711100474CA7A2F185 /* NotificationTap.swift */,
 				34F68F5274CBBF8900531D4D /* OrbiPinApp.swift */,
 			);
 			path = Sources;
@@ -1252,6 +1259,7 @@
 				975D6B38C40E50A37D8020D4 /* CredentialList.swift in Sources */,
 				E0F4721E4AAEDEB0EB9C3D04 /* DeviceSettings.swift in Sources */,
 				D2471FEEF2834D3A2FCAD6CB /* InteractiveContent.swift in Sources */,
+				A06FC6B7570AB5533B403964 /* LinkRouter.swift in Sources */,
 				8CD8D404589B18C0E34CFCDD /* MacModel.swift in Sources */,
 				16DCEF526812EF77828A92FE /* MacRootView.swift in Sources */,
 				754C0EF177C54F5C3C35FECD /* ManagedDevices.swift in Sources */,
@@ -1434,10 +1442,12 @@
 				922470275978DD7326960BC3 /* CredentialList.swift in Sources */,
 				A03F8B3596D1D2175BA2FFDC /* DeviceSettings.swift in Sources */,
 				82B5D9C62EFCAEAA2A83308F /* InteractiveContent.swift in Sources */,
+				25D59A71C4367675923711DB /* LinkRouter.swift in Sources */,
 				C70415A1E341292CB5514613 /* LiveActivityManager.swift in Sources */,
 				D5A57F7F42ED18E5845F6720 /* ManagedDevices.swift in Sources */,
 				9AF587D7E58ECC7D40F11FE0 /* ManagementUI.swift in Sources */,
 				9078D3CAEAF00C048F4771CC /* NotificationAuthorization.swift in Sources */,
+				4901AB0DFE849F2A2D16B748 /* NotificationTap.swift in Sources */,
 				7F63D14CD3BBD3970D9D6017 /* OrbiPinActionIntents.swift in Sources */,
 				32997010B7649E07F3CED3F0 /* OrbiPinApp.swift in Sources */,
 				AAD568CC42530CA3845A4542 /* ProgramGrid.swift in Sources */,

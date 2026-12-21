@@ -7,7 +7,10 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"strings"
 	"time"
+
+	"github.com/orbipin/orbipin/server/internal/opsmetrics"
 )
 
 const requestIDHeader = "X-Request-ID"
@@ -60,11 +63,16 @@ func (rec *statusRecorder) logRequest(r *http.Request, status int) {
 	if route == "" || r.Method == http.MethodConnect {
 		route = "unmatched"
 	}
+	elapsed := time.Since(rec.started)
+	if strings.HasPrefix(r.URL.Path, "/api/v1/") && r.URL.Path != "/api/v1/health" {
+		// Includes the WebSocket handshake, never the socket lifetime.
+		opsmetrics.Local.HTTP(status, elapsed)
+	}
 	attrs := []slog.Attr{
 		slog.String("request_id", rec.id),
 		slog.String("route", route),
 		slog.Int("status", status),
-		slog.Float64("duration_ms", float64(time.Since(rec.started).Microseconds())/1000),
+		slog.Float64("duration_ms", float64(elapsed.Microseconds())/1000),
 	}
 	if len(rec.jobIDs) > 0 {
 		attrs = append(attrs, slog.Any("job_ids", rec.jobIDs))

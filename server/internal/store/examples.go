@@ -55,6 +55,7 @@ func (s *Store) InstallExample(d CreateProgramData, alternateSource string, now 
 			}
 		}
 		result.Created = true
+		d.CreationPath = "example"
 		result.ProgramID, versionID = NewID("prg"), NewID("prv")
 		if err := tx.insertProgram(result.ProgramID, versionID, d); err != nil {
 			return ExampleInstallation{}, err

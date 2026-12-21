@@ -1,5 +1,6 @@
 #!/usr/bin/python3 -I
 """Stream a fixed release to a forced SSH command. No client-selected paths."""
+
 import fcntl
 import hashlib
 import json
@@ -13,13 +14,21 @@ import time
 import urllib.error
 import urllib.request
 
-FILES = ("orbipin", "orbipin-sandboxd", "rootfs/runner", "config.json")
+# Version marker exceeds the v1 length limit so a mismatched old receiver
+# rejects a new bundle before switching. No archive or sender-supplied path.
+MAGIC = b"OPR2"
+PLATFORMS = ("darwin-arm64", "darwin-amd64", "linux-arm64", "linux-amd64", "windows-arm64", "windows-amd64")
+PREVIEW = tuple(
+    f"preview/{p}/orbipin-preview" + (".exe" if p.startswith("windows-") else "") for p in PLATFORMS
+)
+FILES = ("orbipin", "orbipin-sandboxd", "rootfs/runner", "config.json", "orbipin-stats", *PREVIEW)
 BASE = Path("/opt/orbipin")
 CURRENT = BASE / "current"
 RELEASES = BASE / "releases"
 
 
 def send(folder):
+    sys.stdout.buffer.write(MAGIC)
     for name in FILES:
         data = (folder / name).read_bytes()
         sys.stdout.buffer.write(len(data).to_bytes(4, "big"))
@@ -29,18 +38,23 @@ def send(folder):
 
 def receive(folder):
     stream = sys.stdin.buffer
-    (folder / "rootfs").mkdir()
+    if stream.read(len(MAGIC)) != MAGIC:
+        raise ValueError("unexpected release format")
+    for subdir in ("rootfs", "preview", *(f"preview/{p}" for p in PLATFORMS)):
+        (folder / subdir).mkdir(mode=0o755)
     for name in FILES:
         size = int.from_bytes(stream.read(4), "big")
         expected = stream.read(32)
-        if not 0 < size <= (65536 if name == "config.json" else 64 << 20):
+        if not 0 < size <= (65536 if name == "config.json" else (40 if name in PREVIEW else 64) << 20):
             raise ValueError("invalid release size")
         data = stream.read(size)
         if len(data) != size or hashlib.sha256(data).digest() != expected:
             raise ValueError("incomplete release")
         target = folder / name
         target.write_bytes(data)
-        target.chmod(0o644 if name == "config.json" else 0o755)
+        target.chmod(0o644 if name == "config.json" or name in PREVIEW else 0o755)
+    if stream.read(1):
+        raise ValueError("unexpected trailing data")
     folder.chmod(0o755)
 
 

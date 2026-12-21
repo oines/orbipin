@@ -341,3 +341,47 @@ func TestNotificationPreviewAndSnapshot(t *testing.T) {
 		}
 	}
 }
+
+func TestPreviewTapDestinations(t *testing.T) {
+	manifest := writeFile(t, "manifest.json", `{"permissions":{"notifications":true,"surfaces":true}}`)
+	const program = `export function run(){
+		orbipin.notify({key:"submitted",title:"Ready",body:"Open on device",onTap:{url:"http://nas.local:8000/项目?id=1&n=2"}});
+		orbipin.surface.publish({title:"Card",view:{version:2,onTap:{url:"custom://"},root:{type:"link",label:"Open",url:"myapp://go",style:"secondary"}}});
+	}`
+	out, logs, rows := runOK(t, program, "--manifest", manifest, "-")
+	if logs != "" || len(rows) != 1 || !strings.Contains(out, `"onTap":{"url":"http://nas.local:8000/项目?id=1&n=2"}`) || !strings.Contains(string(rows[0].View), "custom://") {
+		t.Fatal("preview lost tap targets or logged a private destination")
+	}
+	if copy, logs, _ := runOK(t, out, "-"); logs != "" || copy != out {
+		t.Fatal("tap destination changed in snapshot")
+	}
+	for _, target := range []string{"javascript:sensitive", "http://example.org/%00sensitive", "data:sensitive"} {
+		payload := strings.Replace(out, "http://nas.local:8000/项目?id=1&n=2", target, 1)
+		var stdout, stderr bytes.Buffer
+		err := run(t.Context(), []string{"-"}, strings.NewReader(payload), &stdout, &stderr)
+		if err == nil || strings.Contains(err.Error()+stderr.String(), "sensitive") || stdout.Len() != 0 {
+			t.Fatal("accepted or leaked invalid notification target")
+		}
+	}
+}
+
+func TestNotificationActionPreview(t *testing.T) {
+	const src = `export function run(){orbipin.notify({key:"check",title:"Title",body:"Body",onTap:{actionId:"confirm",params:{value:"1"}}})}`
+	trigger := `{"kind":"action","config":{"actionId":"confirm"}}`
+	manifest := func(triggers string) string {
+		return writeFile(t, "manifest.json", `{"permissions":{"notifications":true,"surfaces":false},"triggers":[`+triggers+`]}`)
+	}
+	raw, logs, _ := runOK(t, src, "--manifest", manifest(trigger), "-")
+	if logs != "" || !strings.Contains(raw, `"onTap":{"actionId":"confirm","params":{"value":"1"}}`) {
+		t.Fatal("missing action preview")
+	}
+	if copy, _, _ := runOK(t, raw, "-"); copy != raw {
+		t.Fatal("action lost on replay")
+	}
+	for _, spec := range []string{"", trigger + "," + trigger} {
+		var out, logs bytes.Buffer
+		if err := run(t.Context(), []string{"--manifest", manifest(spec), "-"}, strings.NewReader(src), &out, &logs); err == nil || out.Len() > 0 {
+			t.Fatal("accepted missing or duplicate trigger")
+		}
+	}
+}

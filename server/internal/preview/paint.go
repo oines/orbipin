@@ -197,7 +197,7 @@ func (p *painter) leaf(img *image.RGBA, b *box, outer, r image.Rectangle) {
 		if n["style"] == "primary" {
 			pill(img, outer.Inset(2*number(n, "padding", 0)), 20, rgb(0x087858))
 			ink = rgb(0xffffff)
-		} else if n["style"] != "plain" && b.kind == "button" {
+		} else if n["style"] == "secondary" || (n["style"] != "plain" && b.kind == "button") {
 			pill(img, outer.Inset(2*number(n, "padding", 0)), 20, muted)
 		}
 		if n["disabled"] == true {

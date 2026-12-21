@@ -121,6 +121,11 @@ func (s *Store) CommitExecution(job model.Job, versionID string, state StateChan
 			return err
 		}
 	}
+	if tx.db.scope != "" && (len(surfaces) > 0 || len(notifications) > 0) {
+		if err := tx.observeOutput(job, surfaces); err != nil {
+			return err
+		}
+	}
 	if err := finishAttempt(tx, job, "done", 0, ""); err != nil {
 		return err
 	}
@@ -178,6 +183,12 @@ func finishAttempt(tx *transaction, job model.Job, status string, nextRun int64,
 			return ErrExternalWritePending
 		}
 		return nil
+	}
+	// Long-lived deduplication rows need no private notification parameters.
+	if strings.HasPrefix(job.IdempotencyKey, notificationActionPrefix) {
+		if _, err = tx.Exec("UPDATE jobs SET payload='{}' WHERE id=?", job.ID); err != nil {
+			return err
+		}
 	}
 	_, err = tx.Exec("DELETE FROM job_external_writes WHERE job_id = ?", job.ID)
 	return err

@@ -12,7 +12,9 @@ import (
 // Stats contains counts, ratios and reporting boundaries only. There are no
 // names, workspace IDs, script inputs or per-device timestamps in the result.
 type Stats struct {
-	AsOf     time.Time `json:"as_of_utc"`
+	Product  counts           `json:"product"`
+	Ops      map[string]int64 `json:"ops"`
+	AsOf     time.Time        `json:"as_of_utc"`
 	Accounts struct {
 		SignedIn                  int64 `json:"signed_in"`
 		IssuedAgent               int64 `json:"issued_agent"`
@@ -99,15 +101,27 @@ func ReadStats(ctx context.Context, dsn string, yesterday bool) (Stats, error) {
 		w.Until = w.Until.Truncate(24 * time.Hour)
 	}
 	w.From = w.Until.Add(-24 * time.Hour)
+	product, err := newRollup(ctx, tx, report.AsOf.UnixMilli())
+	if err != nil {
+		return Stats{}, errors.New("cannot read product epoch, check migrations")
+	}
+	report.Ops, err = readOps(ctx, tx, w.From, w.Until)
+	if err != nil {
+		return Stats{}, err
+	}
 	for _, id := range ids {
 		if _, err = tx.Exec(ctx, "SELECT set_config('orbipin.workspace', $1, true)", id); err != nil {
 			return Stats{}, errors.New("cannot bind reporting scope")
+		}
+		if err := product.read(ctx, tx, id); err != nil {
+			return Stats{}, errors.New("cannot read product aggregates, check schema and role")
 		}
 		row := tx.QueryRow(ctx, statsSQL, id, report.AsOf.UnixMilli(), w.From.UnixMilli(), w.Until.UnixMilli())
 		if err := report.include(row); err != nil {
 			return Stats{}, errors.New("cannot read aggregate counts, check schema and role")
 		}
 	}
+	report.Product = product.finish()
 	report.Activation.Ratio = ratio(report.Activation.FirstCard, report.Activation.Eligible)
 	w.Jobs.Success = ratio(w.Jobs.Done, w.Jobs.Done+w.Jobs.Failed)
 	w.Push.Acceptance = ratio(w.Push.Accepted, w.Push.Accepted+w.Push.Failed)

@@ -21,6 +21,12 @@ type egressPolicy struct {
 	interfaces func() ([]net.Addr, error)
 }
 
+var (
+	errInvalidTarget    = errors.New("fetch: invalid network destination")
+	errRestrictedTarget = errors.New("fetch: restricted network destination")
+	errOwnTarget        = errors.New("fetch: destination belongs to this server")
+)
+
 var publicFetchClient = (&egressPolicy{interfaces: net.InterfaceAddrs}).client()
 
 // NewFetchClient creates the shared HTTP client for a deployment with LAN exceptions.
@@ -73,13 +79,13 @@ func (p *egressPolicy) dialer(target string) *net.Dialer {
 	return &net.Dialer{Timeout: fetchTimeout, Control: func(_, address string, _ syscall.RawConn) error {
 		peer, err := netip.ParseAddrPort(address)
 		if err != nil || peer.Port() == 0 || peer.Addr().Zone() != "" {
-			return errors.New("fetch: invalid network destination")
+			return errInvalidTarget
 		}
 		ip := peer.Addr().Unmap()
 		lanAllowed := ip.IsPrivate() && p.lan[strings.ToLower(target)] &&
 			strings.HasSuffix(target, ":"+strconv.Itoa(int(peer.Port())))
 		if !publicDestination(ip) && !lanAllowed {
-			return errors.New("fetch: restricted network destination")
+			return errRestrictedTarget
 		}
 		local, err := p.interfaces()
 		if err != nil {
@@ -94,7 +100,7 @@ func (p *egressPolicy) dialer(target string) *net.Dialer {
 				own = a.IP
 			}
 			if localIP, ok := netip.AddrFromSlice(own); ok && localIP.Unmap() == ip {
-				return errors.New("fetch: destination belongs to this server")
+				return errOwnTarget
 			}
 		}
 		return nil

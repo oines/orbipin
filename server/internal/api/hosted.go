@@ -25,7 +25,7 @@ import (
 // ServeMux and constructs ephemeral per-request workspace views so idle
 // accounts occupy zero memory.
 type Hosted struct {
-	*Server // public, stateless handlers and shared config
+	*Server     // public, stateless handlers and shared config
 	db          *store.Postgres
 	apple       AppleVerifier
 	revoke      AppleRevoker
@@ -124,6 +124,7 @@ func (h *Hosted) routes() {
 	m.HandleFunc("DELETE /api/v1/device/self", h.auth(deviceOnly, (*Server).handleLeave))
 	m.HandleFunc("GET /api/v1/device/state", h.auth(deviceOnly, (*Server).handleDeviceState))
 	m.HandleFunc("POST /api/v1/device/push-tokens", h.auth(deviceOnly, (*Server).handleDevicePushTokens))
+	m.HandleFunc("POST /api/v1/device/notification-actions", h.auth(deviceOnly, (*Server).handleNotificationAction))
 	m.HandleFunc("POST /api/v1/device/live-activities", h.auth(deviceOnly, (*Server).handleLiveActivityCreate))
 	m.HandleFunc("DELETE /api/v1/device/live-activities/{activityId}", h.auth(deviceOnly, (*Server).handleLiveActivityDelete))
 	m.HandleFunc("POST /api/v1/actions", h.auth(deviceOnly, (*Server).handleAction))

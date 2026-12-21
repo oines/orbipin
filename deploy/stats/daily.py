@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Save one operator-only aggregate per UTC day. Do not journal the report."""
+
 import datetime
 import json
 import os
@@ -22,6 +23,16 @@ def save(directory, data):
     finally:
         temporary.unlink(missing_ok=True)
 
+    # Late Apple imports use the same retention horizon. Never follow links.
+    business = directory / "business"
+    if business.is_dir() and not business.is_symlink() and (business / ".app-id").is_file():
+        for old in business.glob("????-??-??.json"):
+            try:
+                expired = datetime.date.fromisoformat(old.stem) <= day - datetime.timedelta(days=30)
+            except ValueError:
+                continue
+            if expired and old.is_file() and not old.is_symlink():
+                old.unlink(missing_ok=True)
     # Match only report names. A restart on the same day replaces that day's file.
     for path in directory.glob("????-??-??.json"):
         try:
@@ -33,8 +44,10 @@ def save(directory, data):
 
 
 if __name__ == "__main__":
-    data = subprocess.check_output([
-        "/usr/sbin/runuser", "-u", "orbipin", "--",
-        "/usr/local/bin/orbipin-stats", "-yesterday"
-    ], timeout=55)
+    binary = "/opt/orbipin/current/orbipin-stats"
+    if not Path(binary).is_file():
+        binary = "/usr/local/bin/orbipin-stats"  # Pre-bundle rollback
+    data = subprocess.check_output(
+        ["/usr/sbin/runuser", "-u", "orbipin", "--", binary, "-yesterday"], timeout=55
+    )
     save(Path(os.environ["STATE_DIRECTORY"]), data)

@@ -64,7 +64,7 @@ orbipin-preview --manifest manifest.json --fixture long.json --out draft-long pr
 
 #### Test behavior
 
-- Fixtures accept `manual`, `action` and `webhook`. An injected tap bypasses routing. Cross-check each enabled button or toggle against the action trigger, handler and `actions` entry. Check the resulting card after the tap.
+- Fixtures accept `manual`, `action` and `webhook`. An injected tap bypasses routing. Cross-check each control that runs an action against the action trigger, handler and `actions` entry. Check the resulting card after the tap. Verify URL targets against the user's request without visiting them. Do not simulate a server action for a navigation-only control.
 - Use RFC 3339 `now` and read `ctx.now` in JS for reproducible timers. The fixture does not freeze `Date.now()`. Interval and cron configurations are checked, but scheduled events cannot be simulated directly.
 - Runs do not share state or prior cards. For uptime alerts, seed the previous status separately for first failure, continued outage and recovery. Check that only intended transitions emit alerts. For expected silence with no card or notification, omit `--out` and inspect stdout JSON. There is nothing to render.
 
@@ -235,9 +235,37 @@ export function run(ctx) {
     orbipin.notify({
       key: "failure-" + event.buildId,
       title: "构建失败",
-      body: "第 " + event.buildId + " 次构建未通过测试。"
+      body: "第 " + event.buildId + " 次构建未通过测试。点按查看日志。",
+      onTap: { url: "https://github.com/oines/orbipin/actions/runs/" + encodeURIComponent(String(event.buildId)) }
     });
   }
+}
+```
+
+Omit `onTap` for a regular notification. Otherwise choose one target, just as for cards, buttons and links.
+
+- `onTap: {url}` opens the requested website, local dashboard, installed app or OrbiPin card. Use the actual destination, never include credentials or private tokens. URLs travel in the push. The complete APNs payload must fit in 4096 bytes.
+- `onTap: {actionId, params?}` runs the owning program on a deliberate tap, including for notification-only programs. Declare exactly one enabled matching action trigger and document what it does in `actions`. Make the tap's effect clear in the alert text. The device receives a notification reference. The server checks the receiving device, program and version and accepts the action at most once across devices within 24 hours of creation. Handle the action event before checking alert conditions so tapping never sends the same alert again.
+
+For example, declare an `ack` action trigger and state permission for this notification. The action payload has `notificationId` instead of `surfaceId`.
+
+```js
+export function run(ctx) {
+  const event = ctx.event;
+  if (event.type === "action") {
+    if (event.payload.actionId === "ack") {
+      orbipin.state.set("lastAcknowledged", event.payload.params.runId);
+    }
+    return;
+  }
+  const runId = String(event.payload.buildId || "");
+  if (!runId || !event.payload.failed) return;
+  orbipin.notify({
+    key: "failed-" + runId,
+    title: "构建失败",
+    body: "点按确认已知晓",
+    onTap: {actionId: "ack", params: {runId}}
+  });
 }
 ```
 
@@ -254,6 +282,7 @@ Use a stable event key. The same program and key are deduplicated for 24 hours. 
 }
 ```
 
+- Optional document-level `onTap` sets the background destination or action for a card, widget or Live Activity. Keep it alongside `root`. Individual links and server actions keep their own behavior.
 - `root` (required) is the fallback layout. `variants` is optional; define each surface independently.
 - `data` (optional): up to 32 keys matching `^[a-zA-Z_][a-zA-Z0-9_]{0,31}$`. Values may be a string (≤512 chars), finite number (±1e9), boolean, or number array (≤60 items).
 
@@ -265,7 +294,7 @@ Any bindable value/style field accepts `{"$ref": "dataKey"}` instead of a litera
 { "type": "progress", "value": { "$ref": "progress" }, "color": { "$ref": "tone" } }
 ```
 
-- Bindable: `text`, style/weight/design/color, `symbol.name/size/weight`, image `source.url`/`source.name`/`alt`, shape `color`/`opacity`, `timer.target/direction/style/weight/design/color`, `date.date/format/style/weight/design/color`, `progress.value/color`, `gauge.value/style/color`, `sparkline.values/style/color`, `badge.text/tone`, `button.label/actionId/style/symbol/disabled`, `toggle.label/isOn/actionId/symbol`, `link.label/url/symbol`, and `params` values.
+- Bindable: `text`, style/weight/design/color, `symbol.name/size/weight`, image `source.url`/`source.name`/`alt`, shape `color`/`opacity`, `timer.target/direction/style/weight/design/color`, `date.date/format/style/weight/design/color`, `progress.value/color`, `gauge.value/style/color`, `sparkline.values/style/color`, `badge.text/tone`, `button.label/actionId/url/style/symbol/disabled`, `toggle.label/isOn/actionId/symbol`, `onTap.url`, `link.label/url/actionId/symbol/style`, and `params` values.
 - Not bindable (structural): `type`, `children`, `gap`, `align`, `columns`, `minLength`, `maxLines`, `frame`, `padding`, `image.fit`, `image.cornerRadius`, `shape.kind`, `shape.cornerRadius`.
 - A `$ref` must exist in `data`; the resolved value must satisfy the field's type, enum, length and range constraints.
 
@@ -349,9 +378,9 @@ Any **non-root** node may include `when`; when false the node is removed before 
 
 | type | fields |
 | --- | --- |
-| `button` | `label` (required, 1–40), `actionId` (required, 1–80 non-blank), `params` (≤16 string values, ≤256 chars), `style`, `symbol`, `disabled` (default false). Instant action; never stays pressed. |
+| `button` | Required `label` (1–40) and one tap target (see below). Optional `style`, `symbol`. For program actions only, `disabled` defaults to false and `params` accepts ≤16 string values of ≤256 characters each. |
 | `toggle` | `label` (required), `isOn` (required bool), `actionId` (required), `params`, `symbol`. Boolean state only; system switches optimistically, confirm via a new publish. |
-| `link` | `label` (required), `url` (required ≤1024; schemes `https`, `http`, `orbipin`, `mailto`, `tel`), `symbol`. Opens a URL / app deep link. |
+| `link` | `label` (required, 1–40), one tap target, optional `symbol` and `style` (`primary`, `secondary`, `plain`). Omit the style for a standard link. |
 
 ### Variants and fallback
 
@@ -373,9 +402,9 @@ Any **non-root** node may include `when`; when false the node is removed before 
 | `lockScreenCircular` / `lockScreenRectangular` | Supported (iPhone/iPad) | `Rectangular` only; `Circular` degrades to plain text | Supported (prefetch cache; vibrant monochrome on Lock Screen) | Very small; single-line text enforced (`Circular`); circular clipping |
 | `lockScreenInline` | Not supported → static summary | Not supported → static summary | Not supported | Single line: first text/timer/date + SF Symbol flattened into system `Label`/`Text` |
 | `lockScreen` (Live Activity) | Supported (`LiveActivityIntent`, runs in app process; locked device requires unlock) | Supported | No network: cached image or placeholder | Content taller than ~160pt may be truncated by the system; no network; active up to 8h, stays on Lock Screen up to 4h after ending |
-| `islandMinimal` / compact leading & trailing | Not supported → static controls | Not supported → plain text | Cached image or placeholder only | Must fit narrow/limited width (e.g., 28pt circle in landscape); single-line truncation; tapping opens app |
+| `islandMinimal` / compact leading & trailing | Not supported → static controls | Not supported → plain text | Cached image or placeholder only | Must fit narrow/limited width (e.g., 28pt circle in landscape); single-line truncation; a whole-activity tap follows the document target if set |
 | expanded Dynamic Island regions | Supported (iOS 17+) | Supported | Cached image or placeholder only | No custom background color; expansion animations ≤2s |
-| `menuBar` | Not supported → static controls | Not supported → plain text | Placeholder (no network) | Single-line icon + short label |
+| `menuBar` | The drop-down offers visible buttons, toggles and the card action | In the drop-down, whole-card target and visible links from `variants.menuBar` or `root` | Placeholder (no network) | Single-line status item |
 
 Degradation rules (automatic, never an error):
 
@@ -383,18 +412,55 @@ Degradation rules (automatic, never an error):
 - Unsupported remote images: `image` with `kind: url` renders a neutral placeholder sized by its required frame; missing assets use the same placeholder.
 - Compact surfaces (`island*Compact*`, `islandMinimal`, `menuBar`, `lockScreenInline`, `lockScreenCircular`): `text` without `maxLines` truncates to one line; `lockScreenInline` flattens to a single-line summary.
 - Missing variants use the fallback table above. Missing expanded Dynamic Island regions are omitted.
-- A Live Activity's `content-state` only carries `root`, `data`, `lockScreen` and the seven `island*` variants. Widget, lock screen widget and menu bar variants are stripped and excluded from the 4 KB budget.
+- A Live Activity's `content-state` only carries `root`, `data`, `onTap`, `lockScreen` and the seven `island*` variants. Widget, lock screen widget and menu bar variants are stripped and excluded from the 4 KB budget.
 
 Limits and validation:
 
 - Serialized view ≤32 KB; ≤256 nodes; depth ≤12; ≤24 children per container; ≤16 `params`.
-- Surfaces with `presentations` containing `live_activity`: server measures APNs `content-state` + `attributes` (including filtered `root`, `data`, Lock Screen and island variants). Over 4096 bytes returns `view_too_large_for_live_activity`. Apple limits a Live Activity to 8 hours active + up to 4 hours on the Lock Screen.
+- Surfaces with `presentations` containing `live_activity`: server measures APNs `content-state` + `attributes` (including filtered `root`, `data`, `onTap`, Lock Screen and island variants). Over 4096 bytes returns `view_too_large_for_live_activity`. Apple limits a Live Activity to 8 hours active + up to 4 hours on the Lock Screen.
 - Unknown `type`/fields, out-of-range enums, missing or type-mismatched bindings, invalid condition types, invalid frames, or missing `image`/`shape` frames return `invalid_view`.
-- Interaction primitives carry no code, only `actionId` and string params; clients execute no downloaded scripts.
+- Interactions carry either a URL or a server action ID and optional string parameters. Clients execute no downloaded scripts.
+
+### Open a URL on tap
+
+For a button or text link, choose **exactly one** target. Use `onTap: {url}` to open a website or an installed app, or `onTap: {actionId, params?}` to run an action in the owning program. Flat `url` or `actionId` with optional `params` also work. Do not mix flat targets with `onTap`. Only actions can have `disabled` and `params`. A `toggle` always uses a flat `actionId`. Use the same `onTap` shape on the view or the notification itself. Omit it to keep the default behavior.
+
+For a failed build use the actual run URL. Show a separate retry control only if the program has a matching trigger, handles retries, and the user requested them.
+
+```js
+const url = "https://github.com/oines/orbipin/actions/runs/" + encodeURIComponent(String(runId));
+orbipin.notify({key: "failed-" + runId, title: "构建失败", body: "点按查看本次构建", onTap: {url}});
+orbipin.surface.publish({
+  key: "ci", title: "构建失败",
+  view: {version: 2, onTap: {url}, root: {type: "vstack", children: [
+    {type: "button", label: "查看详情", style: "primary", onTap: {url}},
+    {type: "link", label: "重试构建", onTap: {actionId: "retry", params: {runId: String(runId)}}}
+  ]}}
+});
+```
+
+Use only trusted destinations. Opening a URL does not trigger the program or require any `permissions.http` entry. Use HTTP(S) for websites or the documented scheme of an installed app. The API returns a URL target as `link` and a program action as `button`. A URL button defaults to `secondary`, an action link to `plain`. Older builds can ignore notification and background destinations or render a URL button as an ordinary link. Include an explicit, visible HTTPS link when supporting these builds.
+
+```json
+{
+  "version": 2,
+  "data": {"details": "http://nas.local:8080/jobs/42"},
+  "onTap": {"url": {"$ref": "details"}},
+  "root": {"type": "link", "label": "打开日历", "style": "primary", "url": "calshow://"}
+}
+```
+
+The whole-card target applies to background taps. Use a visible control as well for important actions. Inline Lock Screen and compact or minimal Dynamic Island presentations cannot execute a Button intent directly. Use an expanded presentation for those actions. Small and rectangular Lock Screen widgets have one URL target. Set `view.onTap` explicitly or use a single `link` there. Confirm the handoff on a device where the destination app is installed. The local preview preserves targets without opening them.
+
+Use an absolute URL up to 4096 UTF-8 bytes. Web URLs may use HTTP or HTTPS, including local hosts and explicit ports. Installed apps can handle custom schemes such as `weixin://`, `myapp://detail/42`, `mailto:` or `tel:` with a valid target. OrbiPin reserves `orbipin://surface/<encoded-id>` for its own cards. Encode spaces as `%20`. Avoid passwords, tokens, control characters, raw whitespace and backslashes. File, script and inline data URLs are rejected. These rules apply only to user taps. Images and script network requests keep their existing restrictions.
+
+### Refresh a widget
+
+For a user-requested refresh button use `{type: "button", label: "刷新", symbol: "arrow.clockwise", actionId: "refresh"}`. Declare `{"kind":"action","config":{"actionId":"refresh"}}` in `triggers` and add `"refresh":"重新获取最新数据并更新此卡片"` to `actions`. Run the same read-only fetch and publish code on the initial manual run, scheduled runs and refresh taps. Reuse the original surface `key` and `cardKey`. Keep the button on the refreshed card. A tap enqueues work. WidgetKit controls repaint timing. Do not promise an immediate screen update.
 
 ### Interactive actions
 
-Use the same `actionId` for a `button` or `toggle`, its action trigger and the `actions` description. Taps record `action.received` and run the owning program with `ctx.event.payload`. Republish to confirm the new state. A standalone card only records the event. A link opens its URL.
+Use the same `actionId` (1–80 UTF-8 bytes, nonblank) for the control, its action trigger and the `actions` description. Card actions record `action.received` and run the owning program with `ctx.event.payload`. Republish to confirm the new state. A standalone card only records the event. A URL target opens on the device.
 
 ## Surfaces and events
 

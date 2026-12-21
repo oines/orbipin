@@ -157,6 +157,14 @@ public final class OrbiPinClient: @unchecked Sendable {
         return try await send(request, as: ActionResponse.self, expecting: [200, 202])
     }
 
+    /// The server resolves the stored action against this device. No program,
+    /// surface, action parameters or endpoint may be supplied by the alert.
+    public func submitNotificationAction(notificationId: UUID) async throws {
+        let body = try JSONEncoder().encode(["notificationId": notificationId.uuidString.lowercased()])
+        let request = try authorizedRequest(method: "POST", path: "/api/v1/device/notification-actions", body: body)
+        try await sendNoContent(request, expectedStatus: 204)
+    }
+
     // MARK: - Transport
 
     private func authorizedRequest(method: String, path: String, body: Data? = nil) throws -> URLRequest {
@@ -187,11 +195,14 @@ public final class OrbiPinClient: @unchecked Sendable {
         }
     }
 
-    func sendNoContent(_ request: URLRequest) async throws {
+    func sendNoContent(_ request: URLRequest, expectedStatus: Int? = nil) async throws {
         let (data, response) = try await perform(request)
         guard let http = response as? HTTPURLResponse else { throw OrbiPinError.invalidResponse }
         guard (200..<300).contains(http.statusCode) else {
             throw parseError(status: http.statusCode, data: data)
+        }
+        if let expectedStatus, http.statusCode != expectedStatus {
+            throw OrbiPinError.invalidResponse
         }
     }
 

@@ -5,6 +5,7 @@ import SwiftUI
 struct InteractiveContent: View {
     let card: Card
     let session: DeviceSession
+    @EnvironmentObject private var links: LinkRouter
     private var surface: Surface { card.primary }
     @State private var sending = false
     @State private var feedback: LocalizedStringKey?
@@ -13,16 +14,12 @@ struct InteractiveContent: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            OrbiPinView(
-                node: card.appNode,
-                variant: card.appVariant,
-                surfaceId: surface.id,
-                palette: OrbiPalette(muted: .primary.opacity(0.65)),
-                interaction: interaction,
-                context: .app
-            )
-            .disabled(sending)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            tappableCard
+                .environment(\.openURL, OpenURLAction { url in
+                    links.open(url)
+                    return .handled
+                })
+                .disabled(sending)
             if let feedback {
                 Label(feedback, systemImage: failed ? "exclamationmark.circle" : "clock")
                     .font(.footnote)
@@ -32,6 +29,40 @@ struct InteractiveContent: View {
         .onChange(of: surface.version) { _, _ in
             toggles.removeAll()
             feedback = nil
+        }
+    }
+
+    @ViewBuilder private var tappableCard: some View {
+        let node = card.appNode
+        let visual = OrbiPinView(
+            node: node, variant: card.appVariant, surfaceId: surface.id,
+            palette: OrbiPalette(muted: .primary.opacity(0.65)), interaction: interaction, context: .app
+        ).frame(maxWidth: .infinity, alignment: .leading)
+        if let tap = surface.view.onTap {
+            let label = Text(tap.resolvedURL == nil ? "links.runAction" : "links.openCard")
+            if node.containsControl {
+                // A separate background target preserves the controls' own taps.
+                visual.background {
+                    Button { perform(tap) } label: { Color.clear.contentShape(Rectangle()) }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(label)
+                }
+            } else {
+                Button { perform(tap) } label: { visual.contentShape(Rectangle()) }
+                    .buttonStyle(.plain)
+                    .accessibilityHint(label)
+            }
+        } else {
+            visual
+        }
+    }
+
+    private func perform(_ tap: TapAction) {
+        switch tap {
+        case .url:
+            if let url = tap.resolvedURL { links.open(url) }
+        case .action(let id, let params):
+            send(id, params: params)
         }
     }
 

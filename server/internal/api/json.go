@@ -26,6 +26,9 @@ func (srv *Server) writeJSON(w http.ResponseWriter, status int, v any) {
 func (srv *Server) writeErr(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, billing.ErrWidgetLimit):
+		if srv.svc != nil && srv.svc.Store != nil {
+			srv.svc.Store.ObserveRequest("limit_hit")
+		}
 		err = apperr.New(http.StatusConflict, billing.WidgetLimitCode, billing.ErrWidgetLimit.Error())
 	case errors.Is(err, billing.ErrEntitlementUnavailable):
 		err = apperr.New(http.StatusServiceUnavailable, "entitlement_unavailable", billing.ErrEntitlementUnavailable.Error())

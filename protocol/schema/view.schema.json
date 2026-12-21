@@ -19,6 +19,10 @@
     "root": {
       "$ref": "#/$defs/rootNode"
     },
+    "onTap": {
+      "description": "Default target for the card background. Nested controls have their own targets.",
+      "$ref": "#/$defs/controlTap"
+    },
     "variants": {
       "type": "object",
       "additionalProperties": false,
@@ -75,6 +79,80 @@
     }
   },
   "$defs": {
+    "tapAction": {
+      "oneOf": [
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        {
+          "$ref": "#/$defs/ref"
+        }
+      ]
+    },
+    "tapParameters": {
+      "type": "object",
+      "maxProperties": 16,
+      "propertyNames": {
+        "maxLength": 64
+      },
+      "additionalProperties": {
+        "oneOf": [
+          {
+            "type": "string",
+            "minLength": 0,
+            "maxLength": 256
+          },
+          {
+            "$ref": "#/$defs/ref"
+          }
+        ]
+      }
+    },
+    "controlTap": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "url": {
+          "$ref": "#/$defs/tapURL"
+        },
+        "actionId": {
+          "$ref": "#/$defs/tapAction"
+        },
+        "params": {
+          "$ref": "#/$defs/tapParameters"
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "url"
+          ],
+          "not": {
+            "required": [
+              "params"
+            ]
+          }
+        },
+        {
+          "required": [
+            "actionId"
+          ]
+        }
+      ]
+    },
+    "tapURL": {
+      "description": "A user-initiated absolute URL. The server validates the resolved target and its 4096-byte UTF-8 limit.",
+      "oneOf": [
+        {
+          "type": "string",
+          "maxLength": 4096,
+          "pattern": "^[a-zA-Z][a-zA-Z0-9+.-]*:.+"
+        },
+        { "$ref": "#/$defs/ref" }
+      ]
+    },
     "rootNode": {
       "$ref": "#/$defs/node",
       "not": { "required": ["when"] }
@@ -1321,13 +1399,92 @@
           "type": "object",
           "required": [
             "type",
-            "label",
-            "actionId"
+            "label"
           ],
           "additionalProperties": false,
+          "oneOf": [
+            {
+              "required": [
+                "url"
+              ]
+            },
+            {
+              "required": [
+                "actionId"
+              ]
+            },
+            {
+              "required": [
+                "onTap"
+              ]
+            }
+          ],
+          "allOf": [
+            {
+              "if": {
+                "required": [
+                  "url"
+                ]
+              },
+              "then": {
+                "not": {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "params"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "disabled"
+                      ]
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "if": {
+                "required": [
+                  "onTap"
+                ]
+              },
+              "then": {
+                "not": {
+                  "required": [
+                    "params"
+                  ]
+                }
+              }
+            },
+            {
+              "if": {
+                "required": [
+                  "onTap"
+                ],
+                "properties": {
+                  "onTap": {
+                    "required": [
+                      "url"
+                    ]
+                  }
+                }
+              },
+              "then": {
+                "not": {
+                  "required": [
+                    "disabled"
+                  ]
+                }
+              }
+            }
+          ],
           "properties": {
             "type": {
-              "const": "button"
+              "enum": [
+                "button",
+                "link"
+              ]
             },
             "when": {
               "$ref": "#/$defs/condition"
@@ -1351,35 +1508,10 @@
               ]
             },
             "actionId": {
-              "oneOf": [
-                {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 80
-                },
-                {
-                  "$ref": "#/$defs/ref"
-                }
-              ]
+              "$ref": "#/$defs/tapAction"
             },
             "params": {
-              "type": "object",
-              "maxProperties": 16,
-              "propertyNames": {
-                "maxLength": 64
-              },
-              "additionalProperties": {
-                "oneOf": [
-                  {
-                    "type": "string",
-                    "minLength": 0,
-                    "maxLength": 256
-                  },
-                  {
-                    "$ref": "#/$defs/ref"
-                  }
-                ]
-              }
+              "$ref": "#/$defs/tapParameters"
             },
             "style": {
               "oneOf": [
@@ -1416,6 +1548,12 @@
                   "$ref": "#/$defs/ref"
                 }
               ]
+            },
+            "url": {
+              "$ref": "#/$defs/tapURL"
+            },
+            "onTap": {
+              "$ref": "#/$defs/controlTap"
             }
           }
         },
@@ -1493,65 +1631,6 @@
                   }
                 ]
               }
-            },
-            "symbol": {
-              "oneOf": [
-                {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 80
-                },
-                {
-                  "$ref": "#/$defs/ref"
-                }
-              ]
-            }
-          }
-        },
-        {
-          "type": "object",
-          "required": [
-            "type",
-            "label",
-            "url"
-          ],
-          "additionalProperties": false,
-          "properties": {
-            "type": {
-              "const": "link"
-            },
-            "when": {
-              "$ref": "#/$defs/condition"
-            },
-            "frame": {
-              "$ref": "#/$defs/frame"
-            },
-            "padding": {
-              "$ref": "#/$defs/spacing"
-            },
-            "label": {
-              "oneOf": [
-                {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 40
-                },
-                {
-                  "$ref": "#/$defs/ref"
-                }
-              ]
-            },
-            "url": {
-              "oneOf": [
-                {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 1024
-                },
-                {
-                  "$ref": "#/$defs/ref"
-                }
-              ]
             },
             "symbol": {
               "oneOf": [

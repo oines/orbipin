@@ -20,7 +20,12 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/google/uuid"
+	"github.com/orbipin/orbipin/server/internal/tapurl"
 )
+
+const maxPayloadBytes = 4096
 
 // Config configures token-based APNs authentication.
 type Config struct {
@@ -139,7 +144,7 @@ func (c *Client) Send(ctx context.Context, deviceToken string, payload []byte, o
 	if !c.Configured() {
 		return errors.New("APNs is not configured")
 	}
-	if len(payload) > 4096 {
+	if len(payload) > maxPayloadBytes {
 		return fmt.Errorf("APNs payload is %d bytes, exceeds 4096 byte limit", len(payload))
 	}
 	token, err := c.bearerToken(false)
@@ -264,12 +269,45 @@ type LiveActivityAttributes struct {
 	SurfaceID string `json:"surfaceId"`
 }
 
-// AlertPayload has no caller-controlled routes, sounds or other APNs options.
+// AlertPayload retains the original body-only wire representation.
 func AlertPayload(title, body string) ([]byte, error) {
-	return json.Marshal(map[string]any{"aps": map[string]any{
+	return AlertPayloadWithURL(title, body, "")
+}
+
+// AlertPayloadWithURL sets only OrbiPin's tap action outside the APS dictionary.
+// The server never follows this URL or passes it to an HTTP client.
+func AlertPayloadWithURL(title, body, raw string) ([]byte, error) {
+	if raw == "" {
+		return alertPayload(title, body, nil)
+	}
+	if !tapurl.Valid(raw) {
+		return nil, errors.New("notify.onTap.url must be a valid absolute URL")
+	}
+	return alertPayload(title, body, map[string]string{"url": raw})
+}
+
+// AlertPayloadWithAction exposes the server-issued UUID and nothing supplied
+// in actionId or params. The UUID is scoped to this one push installation.
+func AlertPayloadWithAction(title, body string, id uuid.UUID) ([]byte, error) {
+	if id == uuid.Nil {
+		return nil, errors.New("missing delivery reference")
+	}
+	return alertPayload(title, body, map[string]string{"notificationId": id.String()})
+}
+
+func alertPayload(title, body string, tap map[string]string) ([]byte, error) {
+	payload := map[string]any{"aps": map[string]any{
 		"alert": alertText{Title: title, Body: body},
 		"sound": "default",
-	}})
+	}}
+	if tap != nil {
+		payload["orbipin"] = map[string]any{"onTap": tap}
+	}
+	encoded, err := json.Marshal(payload)
+	if len(encoded) > maxPayloadBytes {
+		return nil, errors.New("notify exceeds the 4096-byte APNs payload limit")
+	}
+	return encoded, err
 }
 
 type alertText struct {

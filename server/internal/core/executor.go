@@ -9,7 +9,9 @@ import (
 
 	"github.com/orbipin/orbipin/server/internal/billing"
 	"github.com/orbipin/orbipin/server/internal/model"
+	"github.com/orbipin/orbipin/server/internal/opsmetrics"
 	"github.com/orbipin/orbipin/server/internal/runtime"
+	"github.com/orbipin/orbipin/server/internal/sandbox"
 	"github.com/orbipin/orbipin/server/internal/store"
 )
 
@@ -25,6 +27,7 @@ type scriptRunner interface {
 }
 
 type executor struct {
+	workspace     string
 	jobs          executionStore
 	runner        scriptRunner
 	newHost       func(model.Job, store.ExecutionProgram) *programHost
@@ -46,7 +49,8 @@ func (s *Service) runTimeout() time.Duration {
 // ExecuteJob is also used by tooling to execute a single claimed attempt.
 func (s *Service) ExecuteJob(ctx context.Context, job model.Job) error {
 	e := executor{
-		jobs: s.Store, runner: s.Runtime, newHost: s.newProgramHost,
+		workspace: s.Store.WorkspaceID(),
+		jobs:      s.Store, runner: s.Runtime, newHost: s.newProgramHost,
 		afterSurfaces: s.afterSurfaces, wakeDelivery: s.wakeDelivery, record: s.recordEvent, now: s.now, timeout: s.runTimeout(),
 	}
 	err := e.execute(ctx, job)
@@ -75,13 +79,29 @@ func (e executor) execute(ctx context.Context, job model.Job) error {
 	}
 
 	host := e.newHost(job, program)
+	planned := job.RunAtMs
+	if job.Kind == "trigger" {
+		// The scheduler owns this envelope. Include cron jitter and queue delay,
+		// and preserve the original slot across retries.
+		var slot struct {
+			At int64 `json:"scheduledAtMs"`
+		}
+		if json.Unmarshal(job.Payload, &slot) == nil && slot.At > 0 {
+			planned = slot.At
+			if job.Attempts == 1 {
+				opsmetrics.Local.Schedule(e.now() - planned)
+			}
+		}
+	}
 	start := time.Now()
 	runCtx, cancel := context.WithTimeout(ctx, e.timeout)
 	defer cancel()
 	err = e.runner.Run(runCtx, runtime.RunSpec{
 		ProgramID: job.ProgramID, VersionID: program.VersionID, Source: program.Source, Hook: "run", Input: input,
 	}, host)
-	duration := time.Since(start).Milliseconds()
+	elapsed := time.Since(start)
+	duration := elapsed.Milliseconds()
+	opsmetrics.Local.Script(e.workspace, elapsed, scriptOutcome(err), host.fetchStats)
 	if err != nil {
 		if host.containsSecret(err.Error()) {
 			err = errors.New("script error [redacted]")
@@ -93,6 +113,9 @@ func (e executor) execute(ctx context.Context, job model.Job) error {
 	if err := e.jobs.CommitExecution(job, program.VersionID, host.changes, changes, host.notifications...); err != nil {
 		return e.handleError(job, err, host.externalWrite, duration)
 	}
+	if len(changes) > 0 && planned > 0 {
+		opsmetrics.Local.Publish(e.now() - planned)
+	}
 	e.afterSurfaces(changes, job.ID)
 	if len(changes) == 0 && len(host.notifications) > 0 && e.wakeDelivery != nil {
 		e.wakeDelivery()
@@ -102,6 +125,23 @@ func (e executor) execute(ctx context.Context, job model.Job) error {
 		Data: mustJSON(map[string]any{"jobId": job.ID, "kind": job.Kind, "attempt": job.Attempts, "durationMs": duration}),
 	})
 	return nil
+}
+
+func scriptOutcome(err error) opsmetrics.Outcome {
+	switch {
+	case err == nil:
+		return opsmetrics.Success
+	case errors.Is(err, context.DeadlineExceeded):
+		return opsmetrics.Timeout
+	case errors.Is(err, sandbox.ErrQuota):
+		return opsmetrics.Quota
+	case errors.Is(err, sandbox.ErrWorkerExit):
+		return opsmetrics.WorkerExit
+	case runtime.SandboxFailed(err):
+		return opsmetrics.SandboxFailure
+	default:
+		return opsmetrics.ScriptFailure
+	}
 }
 
 // The persisted scheduled job is an envelope, not user input. Keep its timing
@@ -171,6 +211,7 @@ func (e executor) handleError(job model.Job, cause error, externalWrite bool, du
 	}
 	notificationLimit := errors.Is(cause, store.ErrNotificationLimit)
 	if notificationLimit {
+		opsmetrics.Local.Limit()
 		data["code"] = "notification_limit"
 	}
 	quotaExceeded := notificationLimit || widgetLimit || errors.Is(cause, store.ErrSurfaceLimit) || errors.Is(cause, store.ErrStateKeys) || errors.Is(cause, store.ErrStateBytes)

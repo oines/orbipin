@@ -1,0 +1,95 @@
+"""Run the actual CI path and gate shell blocks offline in disposable Git repositories."""
+
+import os
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+import textwrap
+import unittest
+
+
+WORKFLOWS = Path(__file__).resolve().parents[2] / ".github" / "workflows"
+CI = (WORKFLOWS / "ci.yml").read_text()
+RELEASE = (WORKFLOWS / "apple-release.yml").read_text()
+
+
+def block_after(marker):
+    source = CI.split(marker, 1)[1].split("run: |\n", 1)[1]
+    return textwrap.dedent(re.match(r"(?:          .*\n)+", source).group())
+
+
+class WorkflowTests(unittest.TestCase):
+    def test_release_has_no_push_or_reusable_entry_point(self):
+        triggers = RELEASE.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
+        self.assertEqual(re.findall(r"^  (\w+):", triggers, re.MULTILINE), ["workflow_dispatch"])
+        self.assertNotIn("uses: ./.github/workflows/apple-release.yml", CI)
+        self.assertIn("uses: ./.github/workflows/ci.yml", RELEASE)
+        self.assertIn("needs: verify", RELEASE)
+        self.assertIn("needs: [changes, secrets, server]", CI.split("\n  deploy:", 1)[1])
+        self.assertIn("needs: [changes, secrets, server, apple]", CI.split("\n  gate:", 1)[1])
+
+    def test_scope_of_each_push_and_manual_upload(self):
+        script = block_after("- id: paths")
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            output = root / "outputs"
+            env = dict(PATH=os.environ["PATH"], HOME=temp, GIT_CONFIG_NOSYSTEM="1", GITHUB_OUTPUT=str(output),
+                       GITHUB_REF_NAME="main", GITHUB_EVENT_NAME="push")
+            def git(*args):
+                return subprocess.check_output(["git", "-c", "user.name=CI", "-c", "user.email=test@example.org", *args],
+                                               cwd=root, env=env, text=True, input="").strip()
+
+            git("init", "--quiet")
+            base = git("commit-tree", git("write-tree"), "-m", "empty")
+            # Only test the shell blocks. No dispatch, network or upload.
+            def classify(*files, event="push", before=base):
+                git("read-tree", "--empty")
+                for filename in files:
+                    path = root / filename
+                    path.parent.mkdir(exist_ok=True, parents=True)
+                    path.touch()
+                    git("add", "--", filename)
+                head = git("commit-tree", git("write-tree"), "-m", "fixture", "-p", base)
+                git("update-ref", "HEAD", head)
+                output.write_text("")
+                run_env = dict(env, BASE=before, GITHUB_EVENT_NAME=event)
+                subprocess.run(["bash", "-ec", script], cwd=root, env=run_env, check=True)
+                flags = dict(line.split("=", 1) for line in output.read_text().splitlines())
+                self.assertEqual(set(flags), {"go", "hosted", "apple", "tooling"})
+                return {key for key, value in flags.items() if value == "true"}
+
+            api = "server/internal/api/hosted.go"
+            app = "apple/OrbiPinApp/Sources/AppModel.swift"
+            self.assertEqual(classify(api), {"go", "hosted"})
+            for path in ("server/internal/preview/paint.go", "deploy/preview/build.sh", "server/cmd/orbipin-check/main.go", "server/cmd/orbipin-stats/main.go"):
+                self.assertEqual(classify(path), {"go", "hosted"})
+            self.assertEqual(classify("server/internal/api/hosted_test.go"), {"go"})
+            self.assertEqual(classify(app), {"apple", "tooling"})
+            self.assertEqual(classify(api, app), {"go", "hosted", "apple", "tooling"})
+            self.assertEqual(classify(api, ".github/workflows/ci.yml", ".github/workflows/apple-release.yml",
+                                      "apple/README.md", "apple/scripts/release.py"), {"go", "hosted", "tooling"})
+            self.assertEqual(classify("apple/store/README.md"), {"tooling"})
+            self.assertEqual(classify("docs/notes.md"), set())
+            self.assertEqual(classify(api, before="0" * 40), {"go", "apple", "tooling"})
+            self.assertEqual(classify(api, event="workflow_dispatch", before=""), {"apple", "tooling"})
+
+    def test_gate_rejects_missing_changes_and_skipped_required_jobs(self):
+        script = block_after("name: Verify required checks passed")
+        env = dict(CHANGES="success", SECRETS="success", SERVER="success", APPLE="skipped",
+                   WANT_SERVER="true", WANT_APPLE="false", TOOLING="false")
+        def passes(**overrides):
+            return subprocess.run(["bash", "-ec", script], env=env | overrides, capture_output=True).returncode == 0
+
+        self.assertTrue(passes())
+        self.assertTrue(passes(SERVER="skipped", WANT_SERVER="false", APPLE="success", WANT_APPLE="true"))
+        for override in [
+            dict(CHANGES="failure"), dict(SECRETS="cancelled"), dict(SERVER="skipped"),
+            dict(WANT_APPLE="true"), dict(WANT_SERVER=""), dict(TOOLING=""), dict(APPLE="failure"),
+        ]:
+            with self.subTest(override):
+                self.assertFalse(passes(**override))
+
+
+if __name__ == "__main__":
+    unittest.main()

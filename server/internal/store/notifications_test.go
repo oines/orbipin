@@ -210,3 +210,84 @@ func TestChangingOnlyNotificationPermissionRotatesApproval(t *testing.T) {
 		}
 	}
 }
+
+func TestTapNotificationDeliveryLifecycle(t *testing.T) {
+	for _, mode := range []string{"sqlite", "postgres"} {
+		t.Run(mode, func(t *testing.T) {
+			var db *Store
+			if mode == "postgres" {
+				p := pgDirectory(t)
+				db, _ = account(t, p)
+				session, err := db.RegisterDevice(model.Device{Platform: "ios"})
+				mustPG(t, err)
+				mustPG(t, db.UpdateDevicePushToken(session.Device.ID, "app", NewID("token")))
+			} else {
+				path := filepath.Join(t.TempDir(), "legacy.db")
+				old := executionDB(t, path)
+				_, err := old.db.Exec("DROP TRIGGER drop_notification_actions")
+				mustPG(t, err)
+				for _, col := range []string{"tap_url", "tap_state", "tap_params", "tap_trigger"} {
+					_, err = old.db.Exec("ALTER TABLE notification_outbox DROP COLUMN " + col)
+					mustPG(t, err)
+				}
+				_, err = old.db.Exec("INSERT INTO devices(id,name,platform,created_at,app_push_token) VALUES('dev','Phone','ios',1,'app')")
+				mustPG(t, err)
+				// Simulate a pending alert from a pre-tap database.
+				_, err = old.db.Exec(`INSERT INTO notification_outbox(id,job_id,version_id,key_hash,created_at,route_hash,title,body,due)
+					VALUES('old','job','v','k',0,'','title','body',NULL)`)
+				mustPG(t, err)
+				mustPG(t, old.Close())
+				db = executionDB(t, path)
+				var tap string
+				mustPG(t, db.db.QueryRow("SELECT tap_url FROM notification_outbox WHERE id='old'").Scan(&tap))
+				if tap != "" {
+					t.Fatal("upgraded a legacy alert with an unexpected URL")
+				}
+			}
+			program := notificationProgram(t, db)
+			const target = "myapp://invoice/42?token=private"
+			put := func(key string) {
+				job, version := notificationJob(t, db, program)
+				n := model.Notification{Key: key, Title: "title", Body: "body", OnTap: &model.NotificationTap{URL: target}}
+				mustPG(t, db.CommitExecution(job, version, nil, nil, n))
+			}
+			empty := func() {
+				t.Helper()
+				var retained int
+				mustPG(t, db.db.QueryRow("SELECT count(*) FROM notification_outbox WHERE tap_url<>''").Scan(&retained))
+				if retained != 0 {
+					t.Fatal("terminal alert retained its URL")
+				}
+			}
+			put("sent")
+			n, err := db.ClaimNotification(model.NowMs())
+			mustPG(t, err)
+			if n == nil || n.TapURL != target {
+				t.Fatal("missing queued URL")
+			}
+			retry := model.NowMs() + 1000
+			mustPG(t, db.CompleteNotification(*n, retry))
+			next, err := db.ClaimNotification(retry)
+			mustPG(t, err)
+			if next == nil || next.TapURL != target || next.ID != n.ID {
+				t.Fatal("retry lost URL or identity")
+			}
+			mustPG(t, db.CompleteNotification(*next, 0))
+			empty()
+			put("sent")
+			empty()
+			put("expired")
+			expired, err := db.ClaimNotification(model.NowMs() + notificationTTL.Milliseconds())
+			mustPG(t, err)
+			if expired == nil || expired.TapURL != "" || expired.SkipReason == "" {
+				t.Fatal("stale URL still deliverable")
+			}
+			empty()
+			mustPG(t, db.CompleteNotification(*expired, 0))
+			put("deleted")
+			_, err = db.DeleteProgram(program)
+			mustPG(t, err)
+			empty()
+		})
+	}
+}

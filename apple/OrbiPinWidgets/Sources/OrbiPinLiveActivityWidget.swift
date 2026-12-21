@@ -8,10 +8,10 @@ struct OrbiPinLiveActivityWidget: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: OrbiPinActivityAttributes.self) { context in
             lockScreenView(state: context.state)
-                .widgetURL(WidgetLinks.surfaceURL(surfaceId: context.state.surfaceId))
+                .widgetURL(WidgetLinks.liveActivityURL(for: context.state.view, surfaceId: context.state.surfaceId))
         } dynamicIsland: { context in
             dynamicIslandContent(state: context.state)
-                .widgetURL(WidgetLinks.surfaceURL(surfaceId: context.state.surfaceId))
+                .widgetURL(WidgetLinks.liveActivityURL(for: context.state.view, surfaceId: context.state.surfaceId))
         }
     }
 
@@ -27,6 +27,21 @@ struct OrbiPinLiveActivityWidget: Widget {
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .orbiCardAction(state.view, variant: .lockScreen, title: state.title) { id, params in
+            OrbiPinLiveActivityIntent(surfaceId: state.surfaceId, actionId: id, params: params)
+        }
+    }
+
+    /// Only the Lock Screen and expanded regions host interactive controls.
+    /// Compact and minimal presentations retain their surface or URL handoff.
+    private func expanded(_ state: OrbiPinActivityAttributes.ContentState, _ variant: ViewVariant) -> some View {
+        OrbiPinFittingView(
+            document: state.view, variant: variant, title: state.title, surfaceId: state.surfaceId,
+            interaction: LiveActivityInteraction.make(), context: .liveActivity
+        )
+        .orbiCardAction(state.view, variant: variant, title: state.title) { id, params in
+            OrbiPinLiveActivityIntent(surfaceId: state.surfaceId, actionId: id, params: params)
+        }
     }
 
     private func dynamicIslandContent(state: OrbiPinActivityAttributes.ContentState) -> DynamicIsland {
@@ -34,44 +49,16 @@ struct OrbiPinLiveActivityWidget: Widget {
         let interaction = LiveActivityInteraction.make()
         return DynamicIsland {
             DynamicIslandExpandedRegion(.leading) {
-                OrbiPinFittingView(
-                    document: document,
-                    variant: .islandExpandedLeading,
-                    title: state.title,
-                    surfaceId: state.surfaceId,
-                    interaction: interaction,
-                    context: .liveActivity
-                )
+                expanded(state, .islandExpandedLeading)
             }
             DynamicIslandExpandedRegion(.trailing) {
-                OrbiPinFittingView(
-                    document: document,
-                    variant: .islandExpandedTrailing,
-                    title: state.title,
-                    surfaceId: state.surfaceId,
-                    interaction: interaction,
-                    context: .liveActivity
-                )
+                expanded(state, .islandExpandedTrailing)
             }
             DynamicIslandExpandedRegion(.center) {
-                OrbiPinFittingView(
-                    document: document,
-                    variant: .islandExpandedCenter,
-                    title: state.title,
-                    surfaceId: state.surfaceId,
-                    interaction: interaction,
-                    context: .liveActivity
-                )
+                expanded(state, .islandExpandedCenter)
             }
             DynamicIslandExpandedRegion(.bottom) {
-                OrbiPinFittingView(
-                    document: document,
-                    variant: .islandExpandedBottom,
-                    title: state.title,
-                    surfaceId: state.surfaceId,
-                    interaction: interaction,
-                    context: .liveActivity
-                )
+                expanded(state, .islandExpandedBottom)
             }
         } compactLeading: {
             OrbiPinFittingView(

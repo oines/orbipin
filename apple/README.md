@@ -96,14 +96,16 @@ python3 -B apple/scripts/local_release.py 1.0 2 --upload
 
 脚本拒绝覆盖已有归档，并检查本机其他日期的同版本、同构建号记录。其他机器和 CI 上的上传记录仍以 App Store Connect 为准。若已经归档或上传中断，先查 Apple 的处理状态。确认未收到时，可从 Organizer 选择对应归档，用 TestFlight Internal Only 重试。
 
-### GitHub Actions 自动测试与逐级晋升
+### GitHub Actions 自动测试与手动发布
 
-将 iOS 主 App、小组件、共享代码、`apple/project.yml` 或 iOS 发布流程的改动推到 `oines/orbipin` 的 `main` 后，[CI](../.github/workflows/ci.yml) 会等待测试与密钥扫描通过，再调用[发布工作流](../.github/workflows/apple-release.yml)。单改文档、商店资料、测试、服务端或 Mac 专用代码不会发包。
+[CI](../.github/workflows/ci.yml) 根据变更路径运行检查。只更新服务端时，主仓 `main` 在服务端测试和密钥扫描通过后自动部署 API，无需编译或上传客户端。修改 Apple 客户端代码时会运行 iOS 和 macOS 测试。发布脚本和商店资料的离线检查在 Linux 上运行。即使同一提交同时修改了服务端和客户端，推送也不会发包。
 
-- 版本号取自 `project.yml` 的 `MARKETING_VERSION`。构建号使用 CI 运行编号，允许跳号。手动发布同一版本时请避开自动构建号（例如使用 `19.1`）。
-- 自动推送上传的是具备外测和提审资格的常规 TestFlight 构建（`APP_STORE_ELIGIBLE`），但仍**仅自动分发到 `OrbiPin Internal` 内部组**，绝不自动邀请外部用户或提审。该组须在 App Store Connect 中启用自动分发。真机验证通过后，可直接把同一构建号晋升到公测组或正式提审，无需重打包。
-- 自动推送和手动上传都会在打包前校验证书与描述文件的有效期（已过期立即失败，剩余不足 30 天发出 GitHub Actions 警告），并在上传后轮询确认 Apple 处理完成且已进入 `OrbiPin Internal`。
-- Apple 处理超过 30 分钟时，先看 App Store Connect 的上传状态。已出现在构建列表的同号构建可以在原 CI 运行中选择 **Re-run failed jobs** 继续检查，不会再次上传。被 Apple 判为无效的包需要修复后重新构建。
+只有在 `oines/orbipin` 的 `main` 手动运行 [iOS release](../.github/workflows/apple-release.yml) 才能通过 GitHub Actions 上传或晋升构建。
+
+- 手动上传会先对所选提交执行密钥扫描、Apple 测试和发布工具检查。无需等待服务端构建或部署。版本号留空时读取 `project.yml` 的 `MARKETING_VERSION`。构建号需显式填写，并先在 App Store Connect 核实该号尚未使用。
+- 选择常规 TestFlight 构建（`APP_STORE_ELIGIBLE`）后，初始只分发给 `OrbiPin Internal` 内部组。该组须在 App Store Connect 中启用自动分发。真机验证通过后，可手动将同一构建晋升到公测组或正式提审，无需重打包。
+- 两种上传方式都会在打包前校验证书与描述文件的有效期。已过期时立即停止，剩余不足 30 天时在 GitHub Actions 发出警告。上传后会轮询确认 Apple 处理完成且已分发给内部组。
+- Apple 处理超过 30 分钟时，先看 App Store Connect 的上传状态。已出现在构建列表的同号构建可以在原 iOS release 运行中选择 **Re-run failed jobs** 继续检查，不会再次上传。被 Apple 判为无效的包需要修复后重新构建。
 - `testflight` 环境只接受 `main` 分支，无需人工批准。`appstore` 单独保留必选审核人，外测晋升（`beta`）与正式提审（`appstore`）均走 `appstore` 环境。合入前请检查工作流、Xcode 工程与构建脚本的改动。
 
 ### 签名凭据与手动发布

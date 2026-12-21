@@ -18,7 +18,7 @@ import urllib.request
 from pathlib import Path
 
 sys.dont_write_bytecode = True
-from board import SOURCE, UID, dashboard  # noqa: E402
+from board import SOURCE, UID, dashboards  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 LOCAL = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -44,9 +44,13 @@ def fetch(host):
         "python3 -I -B -",
     ]
     response = subprocess.run(
-        cmd, input=(HERE / "collect.py").read_bytes(), stdout=subprocess.PIPE, timeout=75, check=True
+        cmd,
+        input=(HERE / "business_fields.py").read_bytes() + b"\n" + (HERE / "collect.py").read_bytes(),
+        stdout=subprocess.PIPE,
+        timeout=75,
+        check=True,
     )
-    if len(response.stdout) > 131072:
+    if len(response.stdout) > 4194304:
         raise ValueError("unexpected report size")
     return json.loads(response.stdout)
 
@@ -88,12 +92,13 @@ def unpack(folder):
     return dest
 
 
-def provision(folder, board):
+def provision(folder, boards):
     store = folder / "boards"
     store.mkdir()
-    (store / "orbipin.json").write_text(
-        json.dumps(board, ensure_ascii=False, allow_nan=False), encoding="utf8"
-    )
+    for board in boards:
+        (store / (board["uid"] + ".json")).write_text(
+            json.dumps(board, ensure_ascii=False, allow_nan=False), encoding="utf8"
+        )
     config = folder / "provisioning"
     for kind in ("datasources", "dashboards", "alerting", "plugins", "access-control", "appmanifests"):
         (config / kind).mkdir(parents=True)
@@ -166,16 +171,19 @@ def start(folder, grafana, config, port):
         )
 
 
-def ready(process, port):
+def ready(process, port, boards):
     origin = f"http://127.0.0.1:{port}"
     until = time.monotonic() + 60
     while time.monotonic() < until and process.poll() is None:
         try:
-            with LOCAL.open(origin + "/api/dashboards/uid/" + UID, timeout=2) as response:
-                board = json.load(response)["dashboard"]
+            for expected in boards:
+                with LOCAL.open(origin + "/api/dashboards/uid/" + expected["uid"], timeout=2) as response:
+                    board = json.load(response)["dashboard"]
+                if board["uid"] != expected["uid"] or len(board["panels"]) != len(expected["panels"]):
+                    raise ValueError("incomplete dashboard")
             with LOCAL.open(origin + "/api/datasources/uid/" + SOURCE["uid"], timeout=2) as response:
                 datasource = json.load(response)
-            if board["uid"] == UID and board["panels"] and datasource["type"] == SOURCE["type"]:
+            if datasource["type"] == SOURCE["type"]:
                 return origin + "/d/" + UID + "/orbipin?kiosk"
             time.sleep(0.3)
         except (urllib.error.URLError, TimeoutError):
@@ -198,11 +206,12 @@ def main():
         folder = Path(temp)
         grafana = unpack(folder)
         print("正在读取服务器汇总并启动本机 Grafana…", flush=True)
-        config = provision(folder, dashboard(fetch(opts.host)))
+        boards = dashboards(fetch(opts.host))
+        config = provision(folder, boards)
         port = choose_port()
         proc = start(folder, grafana, config, port)
         try:
-            url = ready(proc, port)
+            url = ready(proc, port, boards)
             if opts.check:
                 print("汇总读取、数据源和仪表盘检查通过。")
                 return

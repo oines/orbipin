@@ -40,8 +40,11 @@ func (srv *Server) handleCreateProgram(w http.ResponseWriter, r *http.Request, a
 		srv.writeErr(w, err)
 		return
 	}
-	detail, err := srv.svc.CreateProgram(in)
+	detail, err := srv.svc.CreateProgramForCaller(in, a.Role == "agent")
 	if err != nil {
+		if a.Role == "agent" {
+			srv.svc.Store.ObserveRequest("agent_create_failed")
+		}
 		srv.writeErr(w, err)
 		return
 	}
@@ -74,6 +77,9 @@ func (srv *Server) handleUpdateProgram(w http.ResponseWriter, r *http.Request, a
 		srv.writeErr(w, err)
 		return
 	}
+	if a.Role == "admin" {
+		srv.svc.Store.ObserveRequest("edit")
+	}
 	srv.decorateDetail(detail, srv.baseURL(r))
 	srv.writeJSON(w, 200, detail)
 }
@@ -93,6 +99,9 @@ func (srv *Server) handlePatchProgram(w http.ResponseWriter, r *http.Request, a 
 	if err != nil {
 		srv.writeErr(w, err)
 		return
+	}
+	if a.Role == "admin" {
+		srv.svc.Store.ObserveRequest("edit")
 	}
 	srv.decorateDetail(detail, srv.baseURL(r))
 	srv.writeJSON(w, 200, detail)
@@ -118,6 +127,9 @@ func (srv *Server) handleRunProgram(w http.ResponseWriter, r *http.Request, a *a
 	if err != nil {
 		srv.writeErr(w, err)
 		return
+	}
+	if a.Role == "admin" {
+		srv.svc.Store.ObserveRequest("manual_run")
 	}
 	recordJobs(w, jobID)
 	srv.writeJSON(w, 202, map[string]any{"jobId": jobID})

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"math"
 	"net/url"
 	"regexp"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/orbipin/orbipin/server/internal/apns"
+	"github.com/orbipin/orbipin/server/internal/tapurl"
 )
 
 const (
@@ -86,29 +88,50 @@ var conditionOps = map[string]bool{
 	"truthy": true, "exists": true, "eq": true, "ne": true,
 	"gt": true, "gte": true, "lt": true, "lte": true,
 }
-var allowedURLSchemes = map[string]bool{
+var imageURLSchemes = map[string]bool{
 	"https": true, "http": true, "orbipin": true, "mailto": true, "tel": true,
 }
 
 var dataKeyRe = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]{0,31}$`)
 var assetNameRe = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,80}$`)
 
-// Validate checks the View document against the View protocol (version 2).
-func Validate(raw json.RawMessage) error {
+// Prepare checks the View document against the View protocol (version 2).
+func Prepare(raw json.RawMessage) (json.RawMessage, error) {
 	if len(raw) == 0 {
-		return fmt.Errorf("view is required")
+		return nil, fmt.Errorf("view is required")
 	}
 	if len(raw) > MaxViewBytes {
-		return fmt.Errorf("view is %d bytes, exceeds %d byte limit", len(raw), MaxViewBytes)
+		return nil, fmt.Errorf("view is %d bytes, exceeds %d byte limit", len(raw), MaxViewBytes)
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
 	var doc map[string]any
 	if err := dec.Decode(&doc); err != nil {
-		return fmt.Errorf("view must be a JSON object: %v", err)
+		return nil, fmt.Errorf("view must be a JSON object: %v", err)
 	}
+	if dec.Decode(new(any)) != io.EOF {
+		return nil, fmt.Errorf("view must be one JSON object")
+	}
+	changed, err := normalizeTaps(doc)
+	if err != nil {
+		return nil, err
+	}
+	if err := validateDocument(doc); err != nil {
+		return nil, err
+	}
+	if !changed {
+		return raw, nil
+	}
+	out, err := json.Marshal(doc)
+	if len(out) > MaxViewBytes {
+		return nil, fmt.Errorf("normalized view exceeds %d bytes", MaxViewBytes)
+	}
+	return out, err
+}
+
+func validateDocument(doc map[string]any) error {
 	for k := range doc {
-		if k != "version" && k != "data" && k != "root" && k != "variants" {
+		if k != "version" && k != "data" && k != "root" && k != "variants" && k != "onTap" {
 			return fmt.Errorf("unknown view field %q", k)
 		}
 	}
@@ -125,6 +148,15 @@ func Validate(raw json.RawMessage) error {
 			return err
 		}
 		data = dm
+	}
+	if tap, found := doc["onTap"]; found {
+		fields, ok := tap.(map[string]any)
+		if !ok {
+			return fmt.Errorf("view.onTap must be an object")
+		}
+		if err := validateTap(fields, data); err != nil {
+			return fmt.Errorf("view.onTap: %w", err)
+		}
 	}
 	root, ok := doc["root"]
 	if !ok {
@@ -476,7 +508,10 @@ func validateNode(n any, data map[string]any, depth int, isRoot bool, nodes *int
 		if err := checkString("link.label", resolved["label"], 1, 40, true); err != nil {
 			return err
 		}
-		if err := checkURL("link.url", resolved["url"]); err != nil {
+		if err := checkOptionalEnum("link.style", resolved["style"], buttonStyles); err != nil {
+			return err
+		}
+		if err := checkTapURL("link.url", resolved["url"]); err != nil {
 			return err
 		}
 		if v, ok := resolved["symbol"]; ok {
@@ -539,7 +574,7 @@ var allowedKeySets = map[string]map[string]bool{
 	"badge":     {"type": true, "text": true, "tone": true, "frame": true, "padding": true, "when": true},
 	"button":    {"type": true, "label": true, "actionId": true, "params": true, "style": true, "symbol": true, "disabled": true, "frame": true, "padding": true, "when": true},
 	"toggle":    {"type": true, "label": true, "isOn": true, "actionId": true, "params": true, "symbol": true, "frame": true, "padding": true, "when": true},
-	"link":      {"type": true, "label": true, "url": true, "symbol": true, "frame": true, "padding": true, "when": true},
+	"link":      {"type": true, "label": true, "url": true, "symbol": true, "style": true, "frame": true, "padding": true, "when": true},
 }
 
 func checkAllowed(m map[string]any, allowed map[string]bool, nodeType string) error {
@@ -813,7 +848,7 @@ func validateImageSource(v any) error {
 				return fmt.Errorf("image.source has unsupported field %q for url", k)
 			}
 		}
-		return checkURL("image.source.url", m["url"])
+		return checkImageURL("image.source.url", m["url"])
 	case "asset":
 		for k := range m {
 			if k != "kind" && k != "name" {
@@ -828,7 +863,15 @@ func validateImageSource(v any) error {
 	return nil
 }
 
-func checkURL(field string, v any) error {
+func checkTapURL(field string, v any) error {
+	raw, ok := v.(string)
+	if !ok || !tapurl.Valid(raw) {
+		return fmt.Errorf("%s must be a valid absolute URL up to 4096 bytes", field)
+	}
+	return nil
+}
+
+func checkImageURL(field string, v any) error {
 	s, ok := v.(string)
 	if !ok {
 		return fmt.Errorf("%s must be a string", field)
@@ -845,7 +888,7 @@ func checkURL(field string, v any) error {
 	if err != nil || u.Scheme == "" {
 		return fmt.Errorf("%s must be a valid URL", field)
 	}
-	if !allowedURLSchemes[strings.ToLower(u.Scheme)] {
+	if !imageURLSchemes[strings.ToLower(u.Scheme)] {
 		return fmt.Errorf("%s has unsupported URL scheme", field)
 	}
 	if (strings.EqualFold(u.Scheme, "http") || strings.EqualFold(u.Scheme, "https")) && u.Host == "" {
@@ -1032,7 +1075,7 @@ func isNumberEq(v any, want int64) bool {
 }
 
 // LiveActivityView keeps only the parts of a View document that a Live Activity
-// renders (root, data and lock screen / Dynamic Island variants), so widget-only
+// uses (root, data, tap target and lock screen / Dynamic Island variants), so widget-only
 // variants do not count against the ActivityKit 4 KB limit.
 func LiveActivityView(raw json.RawMessage) (json.RawMessage, error) {
 	var doc map[string]json.RawMessage
@@ -1040,7 +1083,7 @@ func LiveActivityView(raw json.RawMessage) (json.RawMessage, error) {
 		return nil, err
 	}
 	out := map[string]json.RawMessage{}
-	for _, key := range []string{"version", "data", "root"} {
+	for _, key := range []string{"version", "data", "root", "onTap"} {
 		if v, ok := doc[key]; ok {
 			out[key] = v
 		}

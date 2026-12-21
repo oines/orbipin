@@ -44,7 +44,7 @@ func TestRelayCannotAcknowledgeBeforeExit(t *testing.T) {
 
 func TestRelayRejectsUnexpectedFrames(t *testing.T) {
 	client := Wire{Out: io.Discard, In: frame(t, Execute)}
-	for _, kind := range []Kind{Ready, Execute, Reply, Call} {
+	for _, kind := range []Kind{Ready, Execute, Reply, Call, WorkerExit} {
 		worker := Wire{In: frame(t, kind), Out: io.Discard}
 		if err := Relay(&client, &worker, nil, nil); !errors.Is(err, ErrProtocol) {
 			t.Fatalf("accepted invalid exchange: %v", err)

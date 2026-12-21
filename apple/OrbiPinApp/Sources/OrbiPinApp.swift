@@ -12,7 +12,7 @@ struct OrbiPinApp: App {
 
     var body: some Scene {
         WindowGroup {
-            AccountView(session: model.session, start: model.start, disconnect: model.disconnect)
+            AccountView(session: model.session, links: appDelegate.links, start: model.start, disconnect: model.disconnect)
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { model.enterBackground() }
@@ -25,6 +25,8 @@ struct OrbiPinApp: App {
 final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     // A push-to-start wake can launch the process without creating a window.
     let model = AppModel()
+    let links = LinkRouter()
+    private var taps = NotificationTapHandler()
 
     func application(
         _ application: UIApplication,
@@ -39,6 +41,33 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         _ center: UNUserNotificationCenter, willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {
         [.banner, .list, .sound]
+    }
+
+    nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse
+    ) async {
+        if let tap = NotificationTap(response) { await handle(tap) }
+    }
+
+    func application(_ application: UIApplication, configurationForConnecting session: UISceneSession,
+                     options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+        if let response = options.notificationResponse, let tap = NotificationTap(response) {
+            handle(tap)
+        }
+        // Do not hand SwiftUI its own AppSceneDelegate as a second delegate.
+        // It installs the scene owner around the configuration we return.
+        return UISceneConfiguration(name: nil, sessionRole: session.role)
+    }
+
+    private func handle(_ tap: NotificationTap) {
+        let session = model.session
+        taps.handle(tap, active: UIApplication.shared.applicationState == .active, links: links) { id in
+            session.resumeAfterUnlock()
+            guard session.isSignedIn, let client = session.makeClient(timeout: 10) else {
+                throw OrbiPinError.missingCredentials
+            }
+            try await client.submitNotificationAction(notificationId: id)
+        }
     }
 
     func applicationProtectedDataDidBecomeAvailable(_ application: UIApplication) {

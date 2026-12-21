@@ -87,3 +87,68 @@ class DashboardTests(unittest.TestCase):
         path.symlink_to(Path(__file__))
         with self.assertRaises(ValueError):
             collect(self.root, self.now)
+
+    def test_dashboards_across_schemas_and_maturity(self):
+        from board import dashboards
+        from measures import Snapshot
+
+        self.now["product"] = {
+            "observed_days": 7,
+            "dau": 2,
+            "wau": 3,
+            "mau": 3,
+            "auto_week": 1,
+            "d7_eligible": 4,
+            "d7_retained": 1,
+            "d7_served": 3,
+            "os_ios_18": 2,
+            "os_ios_17/attacker": 23,
+            "name": "secret content",
+        }
+        self.now["ops"] = {"http_requests": 20, "http_5xx": 3, "cpu_permille": 630, "unknown": "private"}
+        self.save(empty(MIDNIGHT))
+        report = collect(self.root, self.now)
+        boards = dashboards(report)
+        self.assertEqual(len({b["uid"] for b in boards}), 6)
+        for b in boards:
+            self.assertFalse(b["editable"])
+            self.assertIn("/d/orbipin-", b["panels"][0]["options"]["content"])
+            for panel in b["panels"]:
+                if "targets" in panel:
+                    self.assertEqual(panel["targets"][0]["scenarioId"], "raw_frame")
+        for term in ("secret content", "attacker", "private"):
+            self.assertNotIn(term, json.dumps(report))
+        s = Snapshot(report)
+        self.assertIsNone(s.current["product.mau"])
+        self.assertEqual(s.current["product.wau"], 3)
+        self.assertEqual(s.current["product.d7_retained_ratio"], 0.25)
+        self.assertEqual(s.current["product.d7_served_ratio"], 0.75)
+        self.assertIsNone(s.current["product.d30_retained_ratio"])
+        self.assertEqual(s.current["ops.cpu"], 0.63)
+        self.assertEqual(s.current["ops.http_error_ratio"], 0.15)
+        self.assertNotIn("product.dau", s.history[MIDNIGHT - DAY])
+
+    def test_late_imports_keep_source_dates_and_match_denominators(self):
+        from measures import Snapshot
+
+        old = empty(MIDNIGHT - DAY)
+        old["window"]["new_accounts"] = 2
+        self.save(old)
+        imp = self.root / "business"
+        imp.mkdir()
+        (imp / "2026-12-18.json").write_text(
+            json.dumps({"downloads": 4, "mrr": 5, "profit": -3, "secret": 123})
+        )
+        (imp / "2026-12-19.json").write_text(json.dumps({"mrr": 6, "crashes": 3}))
+        data = collect(self.root, self.now)
+        self.assertNotIn("secret", json.dumps(data))
+        s = Snapshot(data)
+        self.assertEqual(s.current["business.signups_per_download"], 0.5)
+        self.assertEqual(s.current["business.mrr"], 6)
+        self.assertEqual(s.dates["downloads"], "2026-12-18")
+        self.assertEqual(s.dates["finance"], "2026-12-19")
+        self.assertNotIn("business.profit", s.current)
+        self.assertEqual(s.history[MIDNIGHT - 2 * DAY]["business.profit"], -3)
+        (imp / "2026-12-19.json").write_text('{"renewal_rate":2}')
+        with self.assertRaises(ValueError):
+            collect(self.root, self.now)

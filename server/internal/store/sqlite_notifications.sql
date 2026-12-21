@@ -9,6 +9,10 @@ CREATE TABLE IF NOT EXISTS notification_outbox (
     route_hash TEXT NOT NULL,
     title TEXT NOT NULL,
     body TEXT NOT NULL,
+    tap_url TEXT NOT NULL DEFAULT '',
+    tap_trigger TEXT NOT NULL DEFAULT '',
+    tap_params TEXT NOT NULL DEFAULT '',
+    tap_state TEXT NOT NULL DEFAULT '',
     attempts INTEGER NOT NULL DEFAULT 0,
     due INTEGER
 );

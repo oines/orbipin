@@ -1,0 +1,63 @@
+import OrbiPinCore
+import UserNotifications
+
+/// Delivery alone must never open a URL or invoke a program. Accept only an
+/// explicit default tap on an ordinary remote alert, never a dismissal.
+struct NotificationTap: Sendable {
+    enum Target: Equatable, Sendable {
+        case url(URL)
+        case notification(UUID)
+    }
+
+    let id: String
+    let target: Target
+
+    init?(_ response: UNNotificationResponse) {
+        let request = response.notification.request
+        self.init(action: response.actionIdentifier, remote: request.trigger is UNPushNotificationTrigger,
+                  id: request.identifier, payload: request.content.userInfo)
+    }
+
+    init?(action: String, remote: Bool, id: String, payload: [AnyHashable: Any]) {
+        guard remote, action == UNNotificationDefaultActionIdentifier,
+              let aps = payload["aps"] as? [String: Any], aps["alert"] is [String: Any], aps["event"] == nil,
+              let details = payload["orbipin"] as? [String: Any],
+              let tap = details["onTap"] as? [String: Any], tap.count == 1 else { return nil }
+        if let raw = tap["url"] as? String, let url = WidgetLinks.destination(raw) {
+            target = .url(url)
+        } else if let raw = tap["notificationId"] as? String, raw != "00000000-0000-0000-0000-000000000000",
+                  let uuid = UUID(uuidString: raw),
+                  uuid.uuidString.lowercased() == raw.lowercased() {
+            target = .notification(uuid)
+        } else {
+            return nil
+        }
+        self.id = id
+    }
+}
+
+/// The notification center and scene connection can deliver the same tap in
+/// either order. Keep recent identities only in memory, across both callbacks.
+@MainActor
+struct NotificationTapHandler {
+    private var recent: [String] = []
+
+    mutating func handle(_ tap: NotificationTap, active: Bool, links: LinkRouter,
+                         submit: @escaping @MainActor (UUID) async throws -> Void) {
+        let key: String
+        switch tap.target {
+        case .url: key = "request/" + tap.id
+        case .notification(let uuid): key = "notification/" + uuid.uuidString
+        }
+        guard !recent.contains(key) else { return }
+        if recent.count == 32 { recent.removeFirst() }
+        recent.append(key)
+
+        switch tap.target {
+        case .url(let url):
+            links.receive(url, active: active)
+        case .notification(let uuid):
+            links.runAction(active: active) { try await submit(uuid) }
+        }
+    }
+}

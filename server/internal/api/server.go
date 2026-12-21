@@ -135,6 +135,7 @@ func (srv *Server) routes() {
 	m.HandleFunc("DELETE /api/v1/device/self", srv.auth([]string{"device"}, srv.handleLeave))
 	m.HandleFunc("GET /api/v1/device/state", srv.auth([]string{"device"}, srv.handleDeviceState))
 	m.HandleFunc("POST /api/v1/device/push-tokens", srv.auth([]string{"device"}, srv.handleDevicePushTokens))
+	m.HandleFunc("POST /api/v1/device/notification-actions", srv.auth([]string{"device"}, srv.handleNotificationAction))
 	m.HandleFunc("POST /api/v1/device/live-activities", srv.auth([]string{"device"}, srv.handleLiveActivityCreate))
 	m.HandleFunc("DELETE /api/v1/device/live-activities/{activityId}", srv.auth([]string{"device"}, srv.handleLiveActivityDelete))
 	m.HandleFunc("POST /api/v1/actions", srv.auth([]string{"device"}, srv.handleAction))

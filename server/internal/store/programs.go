@@ -16,12 +16,13 @@ var (
 )
 
 type CreateProgramData struct {
-	Metadata    model.ProgramMetadata
-	Name        string
-	Source      string
-	Permissions model.Permissions
-	Triggers    []TriggerSpec
-	Enabled     bool
+	CreationPath string // server-assigned, never read from ProgramInput
+	Metadata     model.ProgramMetadata
+	Name         string
+	Source       string
+	Permissions  model.Permissions
+	Triggers     []TriggerSpec
+	Enabled      bool
 }
 
 type UpdateProgramData struct {
@@ -75,8 +76,14 @@ func (tx *transaction) insertProgram(id, versionID string, d CreateProgramData) 
 	now := model.NowMs()
 	permsJSON, _ := json.Marshal(d.Permissions.Normalize())
 	metaJSON, _ := json.Marshal(d.Metadata)
-	if _, err := tx.Exec(`INSERT INTO programs(id, name, enabled, permissions, created_at, updated_at, metadata) VALUES(?, ?, ?, ?, ?, ?, ?)`,
-		id, d.Name, boolInt(d.Enabled), string(permsJSON), now, now, string(metaJSON)); err != nil {
+	columns, args := "id,name,enabled,permissions,created_at,updated_at,metadata", "?,?,?,?,?,?,?"
+	values := []any{id, d.Name, boolInt(d.Enabled), string(permsJSON), now, now, string(metaJSON)}
+	if tx.db.scope != "" && d.CreationPath != "" {
+		columns += ",creation_path"
+		args += ",?"
+		values = append(values, d.CreationPath)
+	}
+	if _, err := tx.Exec("INSERT INTO programs("+columns+") VALUES("+args+")", values...); err != nil {
 		if strings.Contains(strings.ToLower(err.Error()), "unique") {
 			return ErrNameTaken
 		}
@@ -194,6 +201,11 @@ func (s *Store) UpdateProgram(id string, d UpdateProgramData) (*model.ProgramDet
 			return nil, err
 		}
 		if err := tx.checkProgramLimits(id, false); err != nil {
+			return nil, err
+		}
+	}
+	if changed || !enabled || d.Triggers != nil {
+		if err := tx.invalidateNotificationActions(id, changed || !enabled); err != nil {
 			return nil, err
 		}
 	}
