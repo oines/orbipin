@@ -52,9 +52,14 @@ jobs:
             fi
           }
           go=$(changed .github/workflows/ci.yml .github/workflows/deploy.yml go.mod go.sum Makefile server skills protocol examples deploy)
-          tooling=$(changed .github/workflows/ci.yml .github/workflows/apple-release.yml apple protocol)
+          tooling=$(changed .github/workflows/ci.yml .github/workflows/apple-checks.yml .github/workflows/apple-release.yml apple protocol)
           apple=$(changed apple protocol ':(exclude)apple/scripts' ':(exclude)apple/store' \
             ':(glob,exclude)apple/**/*.md' ':(glob,exclude)protocol/**/*.md')
+          # main has a separate Apple checks workflow. A slow simulator must
+          # never hold the ordered production queue for a later server push.
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            apple=false
+          fi
           hosted=false
           if [[ -n "$BASE" ]]; then
             hosted=$(changed .github/workflows/deploy.yml deploy/build.sh deploy/release.py deploy/preview/build.sh deploy/sandbox/config.json \
@@ -130,37 +135,7 @@ jobs:
   apple:
     needs: changes
     if: needs.changes.outputs.apple == 'true'
-    # Use the same Xcode image as the archive, independent of arm64 queue capacity.
-    runs-on: macos-26-intel
-    timeout-minutes: 25
-    defaults:
-      run:
-        working-directory: apple
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Generate the Xcode project
-        run: bash ci/generate.sh
-      - name: Test the app and widget on one installed iPhone simulator
-        run: |
-          udid=$(xcrun simctl list devices available -j | python3 -c '
-          import json, sys
-          runtimes = json.load(sys.stdin)["devices"]
-          choices = [(tuple(map(int, name.split(".iOS-")[1].split("-"))), d["udid"])
-                     for name, devices in runtimes.items() if ".iOS-" in name
-                     for d in devices if d["name"].startswith("iPhone")]
-          if not choices:
-              sys.exit("No iPhone simulator is installed")
-          print(max(choices)[1])')
-          xcrun simctl bootstatus "$udid" -b
-          xcodebuild -quiet -project OrbiPin.xcodeproj -scheme OrbiPin \
-            -destination "platform=iOS Simulator,id=$udid" -parallel-testing-enabled NO \
-            test CODE_SIGN_IDENTITY=-
-      - name: Run macOS tests
-        run: >-
-          xcodebuild -quiet -project OrbiPin.xcodeproj -scheme OrbiPinMac
-          -destination 'platform=macOS' test CODE_SIGNING_ALLOWED=NO
+    uses: ./.github/workflows/apple-checks.yml
 
   gate:
     name: CI

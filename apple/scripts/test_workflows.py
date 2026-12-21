@@ -26,6 +26,16 @@ class WorkflowTests(unittest.TestCase):
             self.assertIn("  pull_request:\n", triggers)
             self.assertIn("  push:\n    branches: [main]\n", triggers)
 
+    def test_main_apple_checks_cannot_block_deploys_or_sign_an_app(self):
+        tests = (WORKFLOWS / "apple-checks.yml").read_text()
+        self.assertIn("  push:\n    branches: [main]", tests)
+        self.assertIn("  workflow_call:", tests)
+        self.assertIn("uses: ./.github/workflows/apple-checks.yml", CI)
+        for path in ("apple/**", "protocol/**", "!apple/scripts/**", "!apple/store/**"):
+            self.assertIn(f"- '{path}'", tests)
+        for forbidden in ("secrets.", "environment:", "release.py", "deploy.yml"):
+            self.assertNotIn(forbidden, tests)
+
     def test_release_has_no_push_or_reusable_entry_point(self):
         triggers = RELEASE.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
         self.assertEqual(re.findall(r"^  (\w+):", triggers, re.MULTILINE), ["workflow_dispatch"])
@@ -71,15 +81,15 @@ class WorkflowTests(unittest.TestCase):
             for path in ("server/internal/preview/paint.go", "deploy/preview/build.sh", "server/cmd/orbipin-check/main.go", "server/cmd/orbipin-stats/main.go"):
                 self.assertEqual(classify(path), {"go", "hosted"})
             self.assertEqual(classify("server/internal/api/hosted_test.go"), {"go"})
-            self.assertEqual(classify(app), {"apple", "tooling"})
-            self.assertEqual(classify("apple/ci/generate.sh"), {"apple", "tooling"})
-            self.assertEqual(classify(api, app), {"go", "hosted", "apple", "tooling"})
+            self.assertEqual(classify(app), {"tooling"})
+            self.assertEqual(classify("apple/ci/generate.sh", event="pull_request"), {"apple", "tooling"})
+            self.assertEqual(classify(api, app), {"go", "hosted", "tooling"})
             self.assertEqual(classify(api, app, event="pull_request"), {"go", "hosted", "apple", "tooling"})
             self.assertEqual(classify(api, ".github/workflows/ci.yml", ".github/workflows/apple-release.yml",
                                       "apple/README.md", "apple/scripts/release.py"), {"go", "hosted", "tooling"})
             self.assertEqual(classify("apple/store/README.md"), {"tooling"})
             self.assertEqual(classify("docs/notes.md"), set())
-            self.assertEqual(classify(api, before="0" * 40), {"go", "apple", "tooling"})
+            self.assertEqual(classify(api, before="0" * 40), {"go", "tooling"})
             self.assertEqual(classify(api, event="workflow_dispatch", before=""), {"apple", "tooling"})
 
     def test_gate_rejects_missing_changes_and_skipped_required_jobs(self):

@@ -98,7 +98,7 @@ python3 -B apple/scripts/local_release.py 1.0 2 --upload
 
 ### GitHub Actions 自动测试与手动发布
 
-[CI](../.github/workflows/ci.yml) 和 [预览工具检查](../.github/workflows/preview.yml) 在创建或更新 PR 以及推送到 `main` 时按变更路径运行。开发分支可以先开草稿 PR 获取检查结果。只更新服务端时，主仓 `main` 在服务端测试和密钥扫描通过后自动部署 API，无需编译或上传客户端。修改 Apple 客户端代码时会运行 iOS 和 macOS 测试。发布脚本和商店资料的离线检查在 Linux 上运行。即使同一提交同时修改了服务端和客户端，推送也不会发包。
+[CI](../.github/workflows/ci.yml) 和 [预览工具检查](../.github/workflows/preview.yml) 在创建或更新 PR 以及推送到 `main` 时按变更路径运行。开发分支可以先开草稿 PR 获取检查结果。只更新服务端时，主仓 `main` 在服务端测试和密钥扫描通过后自动部署 API，无需编译或上传客户端。修改 Apple 客户端代码后，PR 和手动上传都必须通过 iOS 和 macOS 测试。合入主干后，[Apple 检查](../.github/workflows/apple-checks.yml) 独立运行，不占用服务端部署队列。发布脚本和商店资料的离线检查在 Linux 上运行。即使同一提交同时修改了服务端和客户端，推送也不会发包。
 
 只有在 `oines/orbipin` 的 `main` 手动运行 [iOS release](../.github/workflows/apple-release.yml) 才能通过 GitHub Actions 上传或晋升构建。
 
