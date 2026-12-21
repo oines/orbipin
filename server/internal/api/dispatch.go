@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/orbipin/orbipin/server/internal/model"
+	"github.com/orbipin/orbipin/server/internal/sandbox"
 )
 
 const deliveryWorkers = 4
@@ -44,20 +45,62 @@ func (h *Hosted) Run(ctx context.Context) {
 }
 
 func (h *Hosted) runScheduler(ctx context.Context) {
+	h.dispatchSchedules(ctx, h.db.DueScheduleWorkspaces, h.runScheduledJob)
+}
+
+// A worker owns its slot from the first database check through settlement.
+// Once PostgreSQL has reserved a program, another slot can safely look for
+// other idle programs in the same workspace.
+func (h *Hosted) runScheduledJob(ctx context.Context, id string, claimed func()) {
+	svc := h.ephemeral(id).svc
+	if err := svc.EnqueueDue(ctx); err != nil {
+		if errors.Is(err, sql.ErrNoRows) || ctx.Err() != nil {
+			return
+		}
+		log.Print("schedule update failed")
+	}
+	job, err := svc.ClaimOneDueJob(ctx)
+	if err != nil {
+		if !errors.Is(err, sql.ErrNoRows) && ctx.Err() == nil {
+			log.Print("job claim failed")
+		}
+		return
+	}
+	if job == nil {
+		return
+	}
+	claimed()
+	if err := svc.ExecuteJob(ctx, *job); err != nil {
+		if !errors.Is(err, sql.ErrNoRows) && ctx.Err() == nil {
+			log.Print("job execution failed")
+		}
+		return
+	}
+	h.notifyDeliver(id)
+}
+
+func (h *Hosted) dispatchSchedules(ctx context.Context,
+	due func(context.Context, int64) ([]string, error),
+	run func(context.Context, string, func()),
+) {
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
-	ready := make(chan struct{})
-	close(ready)
-	pending := map[string]bool{}
+	var wg sync.WaitGroup
+	defer wg.Wait()
+
+	// Only this loop touches the queue. Coalesce hints during a claim, but
+	// don't lose a new request arriving just as an empty claim returns.
 	var queue []string
+	pending := map[string]bool{}
+	claiming := map[string]bool{}
 	enqueue := func(id string) {
-		if !pending[id] {
-			pending[id] = true
+		if !pending[id] && !claiming[id] {
 			queue = append(queue, id)
 		}
+		pending[id] = true
 	}
 	scan := func() {
-		ids, err := h.db.DueScheduleWorkspaces(ctx, model.NowMs())
+		ids, err := due(ctx, model.NowMs())
 		if err != nil {
 			if ctx.Err() == nil {
 				log.Print("could not load scheduled work")
@@ -69,47 +112,65 @@ func (h *Hosted) runScheduler(ctx context.Context) {
 			enqueue(id)
 		}
 	}
+
+	type stage int
+	const (
+		empty stage = iota
+		claimed
+		finished
+	)
+	type progress struct {
+		id string
+		at stage
+	}
+	// A worker reports at most twice. Even during shutdown every worker can
+	// report and exit without waiting for the dispatcher to read its messages.
+	updates := make(chan progress, 2*sandbox.ExecutionSlots)
+	occupied := 0
 	scan()
-	// The single-core host has one warm runner. Return a busy workspace to
-	// the tail after every execution instead of draining a tenant's backlog.
 	for ctx.Err() == nil {
-		var run <-chan struct{}
-		if len(queue) > 0 {
-			run = ready
+		for len(queue) > 0 && occupied < sandbox.ExecutionSlots {
+			id := queue[0]
+			queue = queue[1:]
+			delete(pending, id)
+			claiming[id] = true
+			occupied++
+			wg.Go(func() {
+				last := empty
+				h.runs.background(ctx, id, func(jobCtx context.Context) {
+					run(jobCtx, id, func() {
+						updates <- progress{id, claimed}
+						last = finished
+					})
+				})
+				updates <- progress{id, last}
+			})
 		}
 		select {
 		case <-ctx.Done():
 			return
 		case id := <-h.wakeSched:
 			enqueue(id)
-			continue
 		case <-tick.C:
 			scan()
-			continue
-		case <-run:
-		}
-		id := queue[0]
-		queue = queue[1:]
-		delete(pending, id)
-		s := h.ephemeral(id)
-		h.runs.background(ctx, id, func(jobCtx context.Context) {
-			if err := s.svc.EnqueueDue(jobCtx); err != nil {
-				if errors.Is(err, sql.ErrNoRows) || jobCtx.Err() != nil {
-					return
-				}
-				log.Print("schedule update failed")
+		case update := <-updates:
+			id := update.id
+			if update.at != claimed {
+				occupied--
 			}
-			n, err := s.svc.ExecuteDueJobs(jobCtx, 1)
-			if err != nil {
-				if errors.Is(err, sql.ErrNoRows) || jobCtx.Err() != nil {
-					return
-				}
-				log.Print("job execution failed")
-			} else if n > 0 {
+			if update.at == finished {
+				// A follow-up job for the same program may now be eligible.
 				enqueue(id)
-				h.notifyDeliver(id)
+				continue
 			}
-		})
+			delete(claiming, id)
+			// Give waiting workspaces their turn before claiming again.
+			// Empty probes wait for another hint, completion or scan.
+			if update.at == claimed || pending[id] {
+				pending[id] = true
+				queue = append(queue, id)
+			}
+		}
 	}
 }
 

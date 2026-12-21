@@ -91,22 +91,32 @@ func (sc scheduler) enqueueDue(ctx context.Context) error {
 	return sc.expire(now)
 }
 
+// ClaimOneDueJob reserves one idle program for an available execution slot.
+// A nil job means nothing can run yet, including work behind an active lease.
+func (s *Service) ClaimOneDueJob(ctx context.Context) (*model.Job, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	sc := s.scheduler()
+	jobs, err := sc.queue.ClaimDueJobs(sc.now(), sc.leaseMs, 1)
+	if err != nil || len(jobs) == 0 {
+		return nil, err
+	}
+	return &jobs[0], nil
+}
+
 // ExecuteDueJobs drains synchronously for tooling. Claim only what can be
 // started immediately so an error never strands the rest of a claimed batch.
 func (s *Service) ExecuteDueJobs(ctx context.Context, limit int) (int, error) {
 	if limit <= 0 {
 		limit = workers
 	}
-	sc := s.scheduler()
 	for n := 0; n < limit; n++ {
-		if err := ctx.Err(); err != nil {
+		job, err := s.ClaimOneDueJob(ctx)
+		if err != nil || job == nil {
 			return n, err
 		}
-		jobs, err := sc.queue.ClaimDueJobs(sc.now(), sc.leaseMs, 1)
-		if err != nil || len(jobs) == 0 {
-			return n, err
-		}
-		if err := sc.execute(ctx, jobs[0]); err != nil {
+		if err := s.ExecuteJob(ctx, *job); err != nil {
 			return n + 1, err
 		}
 	}
