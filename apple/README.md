@@ -104,8 +104,8 @@ python3 -B apple/scripts/local_release.py 1.0 2 --upload
 
 - 手动上传会先对所选提交执行密钥扫描、Apple 测试和发布工具检查。无需等待服务端构建或部署。版本号留空时读取 `project.yml` 的 `MARKETING_VERSION`。构建号需显式填写，并先在 App Store Connect 核实该号尚未使用。
 - 选择常规 TestFlight 构建（`APP_STORE_ELIGIBLE`）后，初始只分发给 `OrbiPin Internal` 内部组。该组须在 App Store Connect 中启用自动分发。真机验证通过后，可手动将同一构建晋升到公测组或正式提审，无需重打包。
-- 两种上传方式都会在打包前校验证书与描述文件的有效期。已过期时立即停止，剩余不足 30 天时在 GitHub Actions 发出警告。上传后会轮询确认 Apple 处理完成且已分发给内部组。
-- Apple 处理超过 30 分钟时，先看 App Store Connect 的上传状态。已出现在构建列表的同号构建可以在原 iOS release 运行中选择 **Re-run failed jobs** 继续检查，不会再次上传。被 Apple 判为无效的包需要修复后重新构建。
+- 两种上传方式都会在打包前校验证书与描述文件的有效期。已过期时立即停止，剩余不足 30 天时在 GitHub Actions 发出警告。归档上传在 Apple Silicon macOS 上完成，随后的 Apple 处理与内部组分配轮询移交 Linux Runner 执行。
+- Apple 处理超过 30 分钟时，先看 App Store Connect 的上传状态。已出现在构建列表的同号构建可以在原 iOS release 运行中选择 **Re-run failed jobs**，仅重跑 Linux 轮询检查，不会重新占用 macOS 打包或再次上传。被 Apple 判为无效的包需要修复后重新构建。
 - `testflight` 环境只接受 `main` 分支，无需人工批准。`appstore` 单独保留必选审核人，外测晋升（`beta`）与正式提审（`appstore`）均走 `appstore` 环境。合入前请检查工作流、Xcode 工程与构建脚本的改动。
 
 ### 签名凭据与手动发布

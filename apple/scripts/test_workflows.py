@@ -83,6 +83,8 @@ class WorkflowTests(unittest.TestCase):
             self.assertEqual(classify("server/internal/api/hosted_test.go"), {"go"})
             self.assertEqual(classify(app), {"tooling"})
             self.assertEqual(classify("apple/ci/generate.sh", event="pull_request"), {"apple", "tooling"})
+            self.assertEqual(classify(".github/workflows/apple-checks.yml", event="pull_request"), {"apple", "tooling"})
+            self.assertEqual(classify(".github/workflows/apple-checks.yml", event="push"), {"tooling"})
             self.assertEqual(classify(api, app), {"go", "hosted", "tooling"})
             self.assertEqual(classify(api, app, event="pull_request"), {"go", "hosted", "apple", "tooling"})
             self.assertEqual(classify(api, ".github/workflows/ci.yml", ".github/workflows/apple-release.yml",
@@ -107,6 +109,42 @@ class WorkflowTests(unittest.TestCase):
         ]:
             with self.subTest(override):
                 self.assertFalse(passes(**override))
+
+    def test_workflows_isolate_go_caches_and_avoid_slow_intel_macos_runners(self):
+        deploy = (WORKFLOWS / "deploy.yml").read_text()
+        preview = (WORKFLOWS / "preview.yml").read_text()
+        apple_checks = (WORKFLOWS / "apple-checks.yml").read_text()
+        store_assets = (WORKFLOWS / "store-assets.yml").read_text()
+
+        # No workflow should fall back to Intel macOS runners or unpinned Homebrew XcodeGen.
+        for name, content in [
+            ("ci.yml", CI), ("apple-checks.yml", apple_checks),
+            ("apple-release.yml", RELEASE), ("preview.yml", preview), ("store-assets.yml", store_assets),
+        ]:
+            with self.subTest(name):
+                self.assertNotIn("macos-26-intel", content)
+                self.assertNotIn("brew install xcodegen", content)
+
+        # Go workflows must isolate caches so Preview CLI cannot poison CI / server's -race cache.
+        self.assertIn("key: go-server-race-", CI)
+        self.assertIn("key: go-deploy-", deploy)
+        self.assertIn("key: go-preview-", preview)
+        for content in (CI, deploy, preview):
+            self.assertIn("cache: false", content)
+
+        # Apple checks run iOS (macos-26) and macOS (macos-15) in parallel with overlapped simulator boot.
+        self.assertIn("runs-on: macos-26", apple_checks)
+        self.assertIn("runs-on: macos-15", apple_checks)
+        self.assertLess(apple_checks.index("simctl boot "), apple_checks.index("build-for-testing"))
+        self.assertIn("COMPILER_INDEX_STORE_ENABLE=NO", apple_checks)
+
+        # Release uploads run on Apple Silicon; processing wait, beta and appstore run on Ubuntu.
+        self.assertIn("runs-on: macos-26", RELEASE.split("\n  testflight:", 1)[1].split("\n  testflight-verify:", 1)[0])
+        self.assertIn("--upload-only", RELEASE)
+        self.assertIn("--wait-only", RELEASE)
+        for job in ("testflight-verify", "beta", "appstore"):
+            block = re.search(rf"(?ms)^  {job}:\n(.*?)(?=^  [a-z]|\Z)", RELEASE).group(1)
+            self.assertIn("runs-on: ubuntu-24.04", block)
 
 
 if __name__ == "__main__":

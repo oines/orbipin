@@ -167,8 +167,8 @@ def check_archive(archive, version, build):
 def archive_args(archive, directory, team, version, build):
     return ("xcodebuild", "archive", "-project", "OrbiPin.xcodeproj", "-scheme", "OrbiPin",
             "-configuration", "Release", "-destination", "generic/platform=iOS", "-archivePath", archive,
-            "-derivedDataPath", directory / "DerivedData", f"MARKETING_VERSION={version}",
-            f"CURRENT_PROJECT_VERSION={build}", f"DEVELOPMENT_TEAM={team}")
+            "-derivedDataPath", directory / "DerivedData", "COMPILER_INDEX_STORE_ENABLE=NO",
+            f"MARKETING_VERSION={version}", f"CURRENT_PROJECT_VERSION={build}", f"DEVELOPMENT_TEAM={team}")
 
 
 def export_args(archive, directory, team, *, internal_only=True, profiles=None):
@@ -208,6 +208,52 @@ def upload(directory, version, build, api_key, issuer, p8, *, internal_only):
     print("Upload accepted by App Store Connect.", flush=True)
 
 
+def _b64url(data):
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+
+
+def _der_to_es256(der):
+    def read_len(buf, pos):
+        require(pos < len(buf), "Invalid DER ECDSA signature")
+        first = buf[pos]
+        pos += 1
+        if first < 0x80:
+            return first, pos
+        count = first & 0x7F
+        require(count in (1, 2) and pos + count <= len(buf), "Invalid DER ECDSA signature length")
+        return int.from_bytes(buf[pos:pos + count], "big"), pos + count
+
+    require(len(der) >= 8 and der[0] == 0x30, "Invalid DER ECDSA signature")
+    seq_len, pos = read_len(der, 1)
+    require(pos + seq_len == len(der), "Truncated DER ECDSA signature")
+    parts = []
+    for _ in range(2):
+        require(pos < len(der) and der[pos] == 0x02, "Invalid DER ECDSA signature integer")
+        size, pos = read_len(der, pos + 1)
+        require(size > 0 and pos + size <= len(der), "Invalid DER ECDSA integer length")
+        raw = der[pos:pos + size]
+        pos += size
+        if len(raw) == 33 and raw[0] == 0:
+            raw = raw[1:]
+        require(len(raw) <= 32, "Unexpected ECDSA coordinate size")
+        parts.append(raw.rjust(32, b"\x00"))
+    require(pos == len(der), "Unexpected trailing bytes in DER ECDSA signature")
+    return parts[0] + parts[1]
+
+
+def mint_jwt(api_key, issuer, p8, *, now=None):
+    # Sign App Store Connect ES256 tokens with OpenSSL so polling and promotions can run on Linux.
+    issued = int(time.time() if now is None else now)
+    header = _b64url(json.dumps({"alg": "ES256", "kid": api_key, "typ": "JWT"}, separators=(",", ":")).encode("ascii"))
+    payload = _b64url(json.dumps(
+        {"iss": issuer, "iat": issued, "exp": issued + 1140, "aud": "appstoreconnect-v1"},
+        separators=(",", ":"),
+    ).encode("ascii"))
+    signing_input = f"{header}.{payload}".encode("ascii")
+    der = run("openssl", "dgst", "-sha256", "-sign", p8, data=signing_input)
+    return f"{header}.{payload}.{_b64url(_der_to_es256(der))}"
+
+
 def apple_api(api_key, issuer, p8):
     token = None
 
@@ -220,9 +266,7 @@ def apple_api(api_key, issuer, p8):
         # Only retry reads. An interrupted App Review mutation may already have succeeded.
         for attempt in range(3):
             if token is None:
-                output = run("xcrun", "altool", "--generate-jwt", "--api-key", api_key,
-                             "--api-issuer", issuer, "--p8-file-path", p8)
-                token = require(re.search(rb"\beyJ[\w-]+\.[\w-]+\.[\w-]+", output), "No Apple JWT").group().decode()
+                token = mint_jwt(api_key, issuer, p8)
             headers = {"Authorization": "Bearer " + token, "Content-Type": "application/json"}
             try:
                 with contextlib.closing(http.client.HTTPSConnection("api.appstoreconnect.apple.com", timeout=30)) as conn:
@@ -249,7 +293,8 @@ def apple_api(api_key, issuer, p8):
     return request
 
 
-def deliver(request, version, build, publish, *, internal_only, rerun):
+def deliver(request, version, build, publish, *, internal_only, rerun, phase="all", poll_interval=15):
+    require(phase in ("all", "upload", "wait"), "Unexpected delivery phase")
     label = f"OrbiPin {version} ({build})"
     audience = "INTERNAL_ONLY" if internal_only else "APP_STORE_ELIGIBLE"
     kind = "internal testing" if internal_only else "TestFlight"
@@ -268,12 +313,17 @@ def deliver(request, version, build, publish, *, internal_only, rerun):
         require(len(matches) <= 1, f"Multiple builds match {label}")
         return matches[0] if matches else None
 
-    target = lookup()
-    if target:
-        require(rerun, f"{label} already exists. Check the build number before starting a new run.")
-    else:
-        print(f"Publishing {label} for {kind}", flush=True)
-        publish()
+    target = None
+    if phase in ("all", "upload"):
+        target = lookup()
+        if target:
+            require(rerun, f"{label} already exists. Check the build number before starting a new run.")
+            print(f"{label} already exists in App Store Connect; skipping upload on rerun.", flush=True)
+        else:
+            print(f"Publishing {label} for {kind}", flush=True)
+            publish()
+        if phase == "upload":
+            return
 
     deadline = time.monotonic() + 30 * 60
     waiting = "Apple to register the upload"
@@ -296,7 +346,7 @@ def deliver(request, version, build, publish, *, internal_only, rerun):
                     return
                 waiting = f"assignment to {INTERNAL_GROUP}"
         print(f"{label} is waiting for {waiting}.", flush=True)
-        time.sleep(30)
+        time.sleep(poll_interval)
         target = None
     raise SystemExit(f"Timed out waiting for {waiting} for {label}. Check TestFlight and re-run this job.")
 
@@ -401,12 +451,13 @@ def submit(request, version, build):
     })
 
 
-def main(destination):
+def main(destination, phase="all"):
     require(os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("GITHUB_REF") == "refs/heads/main"
             and os.environ.get("GITHUB_REPOSITORY") == "oines/orbipin"
             and os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch",
             "Requires a manual dispatch on oines/orbipin main")
     require(destination in ("internal", "testflight", "beta", "appstore"), "Unexpected release destination")
+    require(phase == "all" or destination in ("internal", "testflight"), "Unexpected phase flag")
     if destination in ("internal", "testflight"):
         version = os.environ.pop("VERSION", "").strip() or project_version()
         build = setting("BUILD")
@@ -427,7 +478,8 @@ def main(destination):
             deliver(api, version, build,
                     lambda: upload(directory, version, build, key, issuer, p8, internal_only=internal_only),
                     internal_only=internal_only,
-                    rerun=int(os.environ.get("GITHUB_RUN_ATTEMPT", "1")) > 1)
+                    rerun=int(os.environ.get("GITHUB_RUN_ATTEMPT", "1")) > 1,
+                    phase=phase)
         elif destination == "beta":
             group = os.environ.pop("BETA_GROUP", "").strip() or EXTERNAL_GROUP
             notes = {
@@ -440,5 +492,14 @@ def main(destination):
             print("Submitted for App Review. Release manually in App Store Connect after approval.")
 
 
+def cli(argv):
+    require(len(argv) in (1, 2), "Usage: release.py <destination> [--upload-only|--wait-only]")
+    phase = "all"
+    if len(argv) == 2:
+        phase = {"--upload-only": "upload", "--wait-only": "wait"}.get(argv[1])
+        require(phase, f"Unexpected flag {argv[1]}")
+    main(argv[0], phase=phase)
+
+
 if __name__ == "__main__":
-    main(sys.argv[1])
+    cli(sys.argv[1:])

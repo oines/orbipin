@@ -51,16 +51,14 @@ jobs:
     if: >-
       github.event_name == 'workflow_dispatch' && github.repository == 'oines/orbipin' &&
       github.ref == 'refs/heads/main' && (inputs.destination == 'internal' || inputs.destination == 'testflight')
-    runs-on: macos-26-intel
+    runs-on: macos-26
     environment: testflight
-    timeout-minutes: 45
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Validate release tooling
-        run: python3 -B -m unittest discover -s apple/scripts
       - name: Generate the Xcode project
         working-directory: apple
         run: bash ci/generate.sh
@@ -76,15 +74,39 @@ jobs:
           IOS_DISTRIBUTION_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_PASSWORD }}
           IOS_APP_PROFILE_BASE64: ${{ secrets.IOS_APP_PROFILE_BASE64 }}
           IOS_WIDGETS_PROFILE_BASE64: ${{ secrets.IOS_WIDGETS_PROFILE_BASE64 }}
-        run: python3 -B apple/scripts/release.py "$DESTINATION"
+        run: python3 -B apple/scripts/release.py "$DESTINATION" --upload-only
+
+  testflight-verify:
+    name: Verify TestFlight processing
+    needs: [verify, testflight]
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.repository == 'oines/orbipin' &&
+      github.ref == 'refs/heads/main' && (inputs.destination == 'internal' || inputs.destination == 'testflight')
+    runs-on: ubuntu-24.04
+    environment: testflight
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Wait for Apple processing and internal group assignment
+        env:
+          DESTINATION: ${{ inputs.destination }}
+          VERSION: ${{ inputs.version }}
+          BUILD: ${{ inputs.build }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+        run: python3 -B apple/scripts/release.py "$DESTINATION" --wait-only
 
   beta:
     if: >-
       github.event_name == 'workflow_dispatch' && github.repository == 'oines/orbipin' &&
       github.ref == 'refs/heads/main' && inputs.destination == 'beta'
-    runs-on: macos-26-intel
+    runs-on: ubuntu-24.04
     environment: appstore
-    timeout-minutes: 10
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -107,9 +129,9 @@ jobs:
     if: >-
       github.event_name == 'workflow_dispatch' && github.repository == 'oines/orbipin' &&
       github.ref == 'refs/heads/main' && inputs.destination == 'appstore'
-    runs-on: macos-26-intel
+    runs-on: ubuntu-24.04
     environment: appstore
-    timeout-minutes: 10
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

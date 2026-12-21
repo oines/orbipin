@@ -3,9 +3,29 @@ name: Preview CLI
 on:
   push:
     branches: [main]
-    paths: ['.github/workflows/preview.yml', 'deploy/preview/**', 'go.mod', 'go.sum', 'server/**', 'skills/**']
+    paths:
+      - '.github/workflows/preview.yml'
+      - 'deploy/preview/**'
+      - 'go.mod'
+      - 'go.sum'
+      - 'skills/**'
+      - 'server/cmd/orbipin-check/**'
+      - 'server/internal/**'
+      - '!server/internal/api/**'
+      - '!server/internal/appleid/**'
+      - '!server/**/*.md'
   pull_request:
-    paths: ['.github/workflows/preview.yml', 'deploy/preview/**', 'go.mod', 'go.sum', 'server/**', 'skills/**']
+    paths:
+      - '.github/workflows/preview.yml'
+      - 'deploy/preview/**'
+      - 'go.mod'
+      - 'go.sum'
+      - 'skills/**'
+      - 'server/cmd/orbipin-check/**'
+      - 'server/internal/**'
+      - '!server/internal/api/**'
+      - '!server/internal/appleid/**'
+      - '!server/**/*.md'
 
 permissions:
   contents: read
@@ -19,8 +39,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Test natively on each OS, building both arm64 and amd64.
-        runner: [ubuntu-24.04, macos-26-intel, windows-2025]
+        # Pure Go (CGO_ENABLED=0): test natively on each OS using fast ARM64 macOS.
+        runner: [ubuntu-24.04, macos-15, windows-2025]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     env:
@@ -32,9 +52,23 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - id: go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.26.x'
+          cache: false
+      - id: go-env
+        run: |
+          printf 'mod=%s\nbuild=%s\n' "$(go env GOMODCACHE | tr -d '\r')" "$(go env GOCACHE | tr -d '\r')" >> "$GITHUB_OUTPUT"
+      # Dedicated preview cache key so it never collides with CI / server's -race cache.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ steps.go-env.outputs.mod }}
+            ${{ steps.go-env.outputs.build }}
+          key: go-preview-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}
+          restore-keys: |
+            go-preview-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-
       - name: Test the CLI and renderer
         run: go test -tags orbipin_check ./server/cmd/orbipin-check ./server/internal/preview
       - name: Build both architectures and render on the runner

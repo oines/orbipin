@@ -66,7 +66,7 @@ class ReleaseTests(unittest.TestCase):
                     patch.object(release, "deliver") as deliver, patch.object(release, "upload") as upload:
                 release.main(destination)
                 self.assertEqual(deliver.call_args.args[:3], (api.return_value, "1.0", "2"))
-                self.assertEqual(deliver.call_args.kwargs, {"internal_only": expected, "rerun": False})
+                self.assertEqual(deliver.call_args.kwargs, {"internal_only": expected, "rerun": False, "phase": "all"})
                 deliver.call_args.args[3]()
                 self.assertIs(upload.call_args.kwargs["internal_only"], expected)
 
@@ -203,7 +203,7 @@ class DeliveryTests(unittest.TestCase):
             return Mock(status=status, read=Mock(return_value=b'{"data":[]}'))
 
         with patch("release.http.client.HTTPSConnection") as connection, patch("release.time.sleep"), \
-                patch.object(release, "run", side_effect=[b"eyJ1.payload.first", b"eyJ2.payload.next"]) as mint:
+                patch.object(release, "mint_jwt", side_effect=["eyJ1.payload.first", "eyJ2.payload.next"]) as mint:
             request = release.apple_api("key", "issuer", Path("fake"))
             client = connection.return_value
             client.getresponse.side_effect = [response(401), TimeoutError(), response(200),
@@ -216,6 +216,79 @@ class DeliveryTests(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "503"):
                 request("POST", "reviewSubmissions")
             self.assertEqual(client.request.call_count, 8)
+
+    def test_upload_only_and_wait_only_phases_split_macos_and_linux_work(self):
+        api_upload = Mock(side_effect=[self.apps, self.groups, []])
+        with patch.dict("os.environ", DISPATCH, clear=True), patch.object(release, "apple_api", return_value=api_upload), \
+                patch.object(release, "upload") as upload, patch("release.time.sleep") as sleep:
+            release.cli(["testflight", "--upload-only"])
+        upload.assert_called_once()
+        sleep.assert_not_called()
+        self.assertEqual(api_upload.call_count, 3)
+
+        api_wait = Mock(side_effect=[self.apps, self.groups, build("PROCESSING", audience=None), build(), [{"id": "ios"}]])
+        with patch.dict("os.environ", DISPATCH, clear=True), patch.object(release, "apple_api", return_value=api_wait), \
+                patch.object(release, "upload") as upload, patch("release.time.sleep") as sleep:
+            release.cli(["testflight", "--wait-only"])
+        upload.assert_not_called()
+        sleep.assert_called_once_with(15)
+
+        for bad in ([], ["testflight", "--bogus"], ["beta", "--upload-only"], ["appstore", "--wait-only"]):
+            with self.subTest(bad), patch.dict("os.environ", DISPATCH, clear=True), self.assertRaises(SystemExit):
+                release.cli(bad)
+
+    def test_mint_jwt_produces_verifiable_es256_token(self):
+        import base64
+        import json
+        import subprocess
+
+        def der_int(raw):
+            raw = raw.lstrip(b"\x00") or b"\x00"
+            if raw[0] & 0x80:
+                raw = b"\x00" + raw
+            return bytes([0x02, len(raw)]) + raw
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            priv = root / "key.p8"
+            pub = root / "key.pub"
+            msg = root / "msg"
+            sig_file = root / "sig.der"
+            subprocess.run(["openssl", "ecparam", "-name", "prime256v1", "-genkey", "-noout", "-out", str(priv)],
+                           check=True, capture_output=True)
+            subprocess.run(["openssl", "pkey", "-in", str(priv), "-pubout", "-out", str(pub)],
+                           check=True, capture_output=True)
+            token = release.mint_jwt("KEYID12345", "11111111-2222-3333-4444-555555555555", priv, now=1700000000)
+            parts = token.split(".")
+            self.assertEqual(len(parts), 3)
+            decode_part = lambda s: base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
+            self.assertEqual(json.loads(decode_part(parts[0])), {"alg": "ES256", "kid": "KEYID12345", "typ": "JWT"})
+            self.assertEqual(json.loads(decode_part(parts[1])), {
+                "iss": "11111111-2222-3333-4444-555555555555",
+                "iat": 1700000000,
+                "exp": 1700001140,
+                "aud": "appstoreconnect-v1",
+            })
+            raw_sig = decode_part(parts[2])
+            self.assertEqual(len(raw_sig), 64)
+            body = der_int(raw_sig[:32]) + der_int(raw_sig[32:])
+            sig_file.write_bytes(bytes([0x30, len(body)]) + body)
+            msg.write_bytes(f"{parts[0]}.{parts[1]}".encode("ascii"))
+            verify = subprocess.run(["openssl", "dgst", "-sha256", "-verify", str(pub),
+                                     "-signature", str(sig_file), str(msg)],
+                                    check=True, capture_output=True, text=True)
+            self.assertIn("Verified OK", verify.stdout)
+
+    def test_der_to_es256_handles_padding_leading_zeros_and_rejects_malformed(self):
+        # r has leading zero byte (33 bytes in DER), s is short (31 bytes in DER)
+        r = b"\x00" + b"\x80" + b"\x11" * 31
+        s = b"\x22" * 31
+        body = bytes([0x02, len(r)]) + r + bytes([0x02, len(s)]) + s
+        raw = release._der_to_es256(bytes([0x30, len(body)]) + body)
+        self.assertEqual(raw, (b"\x80" + b"\x11" * 31) + (b"\x00" + b"\x22" * 31))
+        for bad in (b"", b"\x31\x06\x02\x01\x01\x02\x01\x01", bytes([0x30, len(body)]) + body + b"\x00"):
+            with self.subTest(bad), self.assertRaises(SystemExit):
+                release._der_to_es256(bad)
 
     def test_xcode_errors_reveal_only_a_known_category(self):
         with patch.dict("os.environ", {"IOS_DISTRIBUTION_PASSWORD": "hidden"}), \

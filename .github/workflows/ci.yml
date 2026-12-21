@@ -10,9 +10,10 @@ on:
 permissions:
   contents: read
 
-# Never discard a pending production change. Release checks have a separate queue.
+# Keep main pushes in FIFO order so a later non-deploy commit never drops a
+# pending production rollout. PR runs cancel stale commits at the job level.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && 'main' || github.run_id }}
   queue: max
 
 jobs:
@@ -53,7 +54,7 @@ jobs:
           }
           go=$(changed .github/workflows/ci.yml .github/workflows/deploy.yml go.mod go.sum Makefile server skills protocol examples deploy)
           tooling=$(changed .github/workflows/ci.yml .github/workflows/apple-checks.yml .github/workflows/apple-release.yml apple protocol)
-          apple=$(changed apple protocol ':(exclude)apple/scripts' ':(exclude)apple/store' \
+          apple=$(changed .github/workflows/apple-checks.yml apple protocol ':(exclude)apple/scripts' ':(exclude)apple/store' \
             ':(glob,exclude)apple/**/*.md' ':(glob,exclude)protocol/**/*.md')
           # main has a separate Apple checks workflow. A slow simulator must
           # never hold the ordered production queue for a later server push.
@@ -92,6 +93,9 @@ jobs:
     if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    concurrency:
+      group: ci-server-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
+      cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
     services:
       postgres:
         image: postgres:17-alpine
@@ -100,26 +104,29 @@ jobs:
         ports:
           - '127.0.0.1:5432:5432'
         options: >-
-          --health-cmd "pg_isready -U postgres" --health-interval 2s
+          --health-cmd "pg_isready -U postgres" --health-interval 1s
           --health-timeout 5s --health-retries 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - id: go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.26.x'
-      - name: Create an unprivileged owner for the disposable database
-        env:
-          PGPASSWORD: bootstrap-${{ github.run_id }}
+          cache: false
+      - id: go-env
         run: |
-          password=$(openssl rand -hex 24)
-          echo "::add-mask::$password"
-          psql -X -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 -v password="$password" <<'SQL'
-          CREATE ROLE orbipin LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD :'password';
-          CREATE DATABASE orbipin_ci OWNER orbipin;
-          SQL
-          echo "ORBIPIN_TEST_POSTGRES=postgres://orbipin:$password@127.0.0.1:5432/orbipin_ci?sslmode=disable" >> "$GITHUB_ENV"
+          printf 'mod=%s\nbuild=%s\n' "$(go env GOMODCACHE)" "$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
+      # Dedicated server cache key so Preview CLI cannot overwrite the -race build cache.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ steps.go-env.outputs.mod }}
+            ${{ steps.go-env.outputs.build }}
+          key: go-server-race-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}
+          restore-keys: |
+            go-server-race-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-
       - name: Test deployment and operations tooling
         run: |
           for dir in deploy deploy/backup deploy/monitor deploy/stats deploy/analytics; do
@@ -127,10 +134,74 @@ jobs:
           done
       - run: go vet ./...
       - run: go test -tags orbipin_check ./server/cmd/orbipin-check ./server/internal/preview
-      # The API scheduler and store fixtures use the same disposable database.
-      - run: go test -race ./...
+      # Give each Postgres-using package its own unprivileged database so all packages compile and run in parallel.
+      - name: Run Go race tests in parallel with isolated databases
         env:
-          GOFLAGS: -p=1
+          PGPASSWORD: bootstrap-${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          password=$(openssl rand -hex 24)
+          echo "::add-mask::$password"
+          psql -X -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 -v password="$password" <<'SQL'
+          CREATE ROLE orbipin LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD :'password';
+          SQL
+
+          # Pre-compile all test binaries across all CPU cores before running test suites.
+          go test -race -run='^$' ./...
+
+          mapfile -t all_pkgs < <(go list ./...)
+          mapfile -t pg_pkgs < <(
+            grep -rl --include='*_test.go' ORBIPIN_TEST_POSTGRES server |
+              xargs -r -n1 dirname | sort -u | sed 's|^|./|' |
+              xargs -r go list
+          )
+          non_pg=()
+          for pkg in "${all_pkgs[@]}"; do
+            is_pg=0
+            for p in "${pg_pkgs[@]}"; do
+              if [[ "$pkg" == "$p" ]]; then is_pg=1; break; fi
+            done
+            ((is_pg == 0)) && non_pg+=("$pkg")
+          done
+
+          logs=$(mktemp -d)
+          trap 'rm -rf "$logs"' EXIT
+          pids=()
+          names=()
+          files=()
+
+          if ((${#non_pg[@]} > 0)); then
+            log="$logs/non-pg.log"
+            go test -race "${non_pg[@]}" >"$log" 2>&1 &
+            pids+=($!)
+            names+=("non-pg (${#non_pg[@]} packages)")
+            files+=("$log")
+          fi
+
+          idx=0
+          for pkg in "${pg_pkgs[@]}"; do
+            idx=$((idx + 1))
+            db="orbipin_ci_${idx}"
+            psql -X -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 \
+              -c "CREATE DATABASE ${db} OWNER orbipin;" \
+              -c "ALTER DATABASE ${db} SET synchronous_commit = off;"
+            log="$logs/pg-${idx}.log"
+            ORBIPIN_TEST_POSTGRES="postgres://orbipin:${password}@127.0.0.1:5432/${db}?sslmode=disable" \
+              go test -race "$pkg" >"$log" 2>&1 &
+            pids+=($!)
+            names+=("$pkg")
+            files+=("$log")
+          done
+
+          failed=0
+          for i in "${!pids[@]}"; do
+            rc=0
+            wait "${pids[$i]}" || rc=$?
+            echo "=== ${names[$i]} (exit $rc) ==="
+            cat "${files[$i]}"
+            ((rc != 0)) && failed=1
+          done
+          exit "$failed"
 
   apple:
     needs: changes

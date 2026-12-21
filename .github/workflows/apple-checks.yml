@@ -1,11 +1,12 @@
 name: Apple checks
 
 # On the protected branch the test suite runs outside the deployment queue.
-# Pull requests and explicit uploads invoke this same job as a required check.
+# Pull requests and explicit uploads invoke these same jobs as required checks.
 on:
   push:
     branches: [main]
     paths:
+      - '.github/workflows/apple-checks.yml'
       - 'apple/**'
       - 'protocol/**'
       - '!apple/scripts/**'
@@ -18,10 +19,13 @@ permissions:
   contents: read
 
 jobs:
-  test:
-    # Use the same Xcode image as the archive, independent of arm64 queue capacity.
-    runs-on: macos-26-intel
-    timeout-minutes: 40
+  ios:
+    # Xcode 26 SDK (iOS 26 WidgetPushHandler) on Apple Silicon.
+    runs-on: macos-26
+    timeout-minutes: 25
+    concurrency:
+      group: apple-ios-${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
+      cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
     defaults:
       run:
         working-directory: apple
@@ -31,8 +35,9 @@ jobs:
           persist-credentials: false
       - name: Generate the Xcode project
         run: bash ci/generate.sh
-      - name: Test the app and widget on one installed iPhone simulator
+      - name: Build and test the app and widget on one installed iPhone simulator
         run: |
+          set -euo pipefail
           udid=$(xcrun simctl list devices available -j | python3 -c '
           import json, sys
           runtimes = json.load(sys.stdin)["devices"]
@@ -42,11 +47,41 @@ jobs:
           if not choices:
               sys.exit("No iPhone simulator is installed")
           print(max(choices)[1])')
+          # Boot the simulator asynchronously while Xcode compiles so boot latency overlaps with build time.
+          xcrun simctl boot "$udid" >/dev/null 2>&1 || true
+          trap 'xcrun simctl shutdown "$udid" >/dev/null 2>&1 || true' EXIT
+          xcodebuild -quiet -project OrbiPin.xcodeproj -scheme OrbiPin \
+            -destination "platform=iOS Simulator,id=$udid" \
+            -derivedDataPath "$RUNNER_TEMP/dd-ios" \
+            COMPILER_INDEX_STORE_ENABLE=NO ONLY_ACTIVE_ARCH=YES \
+            build-for-testing CODE_SIGN_IDENTITY=-
           xcrun simctl bootstatus "$udid" -b
           xcodebuild -quiet -project OrbiPin.xcodeproj -scheme OrbiPin \
-            -destination "platform=iOS Simulator,id=$udid" -parallel-testing-enabled NO \
-            test CODE_SIGN_IDENTITY=-
+            -destination "platform=iOS Simulator,id=$udid" \
+            -derivedDataPath "$RUNNER_TEMP/dd-ios" \
+            -parallel-testing-enabled NO \
+            test-without-building CODE_SIGN_IDENTITY=-
+
+  macos:
+    # Run macOS tests in parallel on a separate Apple Silicon runner pool for fast feedback.
+    runs-on: macos-15
+    timeout-minutes: 15
+    concurrency:
+      group: apple-macos-${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
+      cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
+    defaults:
+      run:
+        working-directory: apple
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Generate the Xcode project
+        run: bash ci/generate.sh
       - name: Run macOS tests
         run: >-
           xcodebuild -quiet -project OrbiPin.xcodeproj -scheme OrbiPinMac
-          -destination 'platform=macOS' test CODE_SIGNING_ALLOWED=NO
+          -destination 'platform=macOS'
+          -derivedDataPath "$RUNNER_TEMP/dd-mac"
+          COMPILER_INDEX_STORE_ENABLE=NO ONLY_ACTIVE_ARCH=YES
+          test CODE_SIGNING_ALLOWED=NO

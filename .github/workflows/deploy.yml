@@ -23,15 +23,28 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-          fetch-depth: 0
+          fetch-depth: ${{ (github.event_name == 'workflow_dispatch' || github.run_attempt > 1) && 0 || 1 }}
       # Main pushes run in order. An old manual run or retry cannot roll back a newer release.
       - name: Reject stale manual deployments and retries
         if: github.event_name == 'workflow_dispatch' || github.run_attempt > 1
         run: test "$(git rev-parse origin/main)" = "$GITHUB_SHA"
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - id: go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.26.x'
           cache: false
+      - id: go-env
+        run: |
+          printf 'mod=%s\nbuild=%s\n' "$(go env GOMODCACHE)" "$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
+      # Scoped strictly to main (PR branches cannot write to main's cache scope).
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ steps.go-env.outputs.mod }}
+            ${{ steps.go-env.outputs.build }}
+          key: go-deploy-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}
+          restore-keys: |
+            go-deploy-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-
       - run: ./deploy/build.sh
       - name: Install on the origin
         env:
