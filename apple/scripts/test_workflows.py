@@ -116,10 +116,10 @@ class WorkflowTests(unittest.TestCase):
         apple_checks = (WORKFLOWS / "apple-checks.yml").read_text()
         store_assets = (WORKFLOWS / "store-assets.yml").read_text()
 
-        # No workflow should fall back to Intel macOS runners or unpinned Homebrew XcodeGen.
+        # Heavy Xcode workflows must run on Apple Silicon and never use Homebrew XcodeGen.
         for name, content in [
             ("ci.yml", CI), ("apple-checks.yml", apple_checks),
-            ("apple-release.yml", RELEASE), ("preview.yml", preview), ("store-assets.yml", store_assets),
+            ("apple-release.yml", RELEASE), ("store-assets.yml", store_assets),
         ]:
             with self.subTest(name):
                 self.assertNotIn("macos-26-intel", content)
@@ -132,9 +132,9 @@ class WorkflowTests(unittest.TestCase):
         for content in (CI, deploy, preview):
             self.assertIn("cache: false", content)
 
-        # Apple checks run iOS and macOS in parallel on Apple Silicon with overlapped simulator boot.
-        self.assertEqual(apple_checks.count("runs-on: macos-26"), 2)
-        self.assertLess(apple_checks.index("simctl bootstatus"), apple_checks.index("build-for-testing"))
+        # Apple checks use one Apple Silicon macos-26 runner and overlap simulator boot with macOS tests.
+        self.assertEqual(apple_checks.count("runs-on: macos-26"), 1)
+        self.assertLess(apple_checks.index("simctl bootstatus"), apple_checks.index("OrbiPinMac"))
         self.assertIn("COMPILER_INDEX_STORE_ENABLE=NO", apple_checks)
 
         # Release uploads run on Apple Silicon; processing wait, beta and appstore run on Ubuntu.

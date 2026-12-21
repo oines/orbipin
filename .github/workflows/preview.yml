@@ -39,8 +39,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Pure Go (CGO_ENABLED=0): test natively on each OS using Apple Silicon macOS.
-        runner: [ubuntu-24.04, macos-26, windows-2025]
+        # Pure Go (CGO_ENABLED=0): use macos-26-intel so Preview CLI starts in ~3s
+        # without competing for the Apple Silicon macos-26 Xcode runner pool.
+        runner: [ubuntu-24.04, macos-26-intel, windows-2025]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     env:
