@@ -141,9 +141,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Generate the Xcode project
-        run: |
-          command -v xcodegen >/dev/null || brew install xcodegen
-          xcodegen generate
+        run: bash ci/generate.sh
       - name: Test the app and widget on one installed iPhone simulator
         run: |
           udid=$(xcrun simctl list devices available -j | python3 -c '

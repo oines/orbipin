@@ -63,9 +63,7 @@ jobs:
         run: python3 -B -m unittest discover -s apple/scripts
       - name: Generate the Xcode project
         working-directory: apple
-        run: |
-          command -v xcodegen >/dev/null || brew install xcodegen
-          xcodegen generate
+        run: bash ci/generate.sh
       - name: Archive, sign and upload to TestFlight
         env:
           DESTINATION: ${{ inputs.destination }}

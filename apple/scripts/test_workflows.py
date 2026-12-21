@@ -72,6 +72,7 @@ class WorkflowTests(unittest.TestCase):
                 self.assertEqual(classify(path), {"go", "hosted"})
             self.assertEqual(classify("server/internal/api/hosted_test.go"), {"go"})
             self.assertEqual(classify(app), {"apple", "tooling"})
+            self.assertEqual(classify("apple/ci/generate.sh"), {"apple", "tooling"})
             self.assertEqual(classify(api, app), {"go", "hosted", "apple", "tooling"})
             self.assertEqual(classify(api, app, event="pull_request"), {"go", "hosted", "apple", "tooling"})
             self.assertEqual(classify(api, ".github/workflows/ci.yml", ".github/workflows/apple-release.yml",
