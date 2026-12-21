@@ -132,10 +132,9 @@ class WorkflowTests(unittest.TestCase):
         for content in (CI, deploy, preview):
             self.assertIn("cache: false", content)
 
-        # Apple checks run iOS (macos-26) and macOS (macos-15) in parallel with overlapped simulator boot.
-        self.assertIn("runs-on: macos-26", apple_checks)
-        self.assertIn("runs-on: macos-15", apple_checks)
-        self.assertLess(apple_checks.index("simctl boot "), apple_checks.index("build-for-testing"))
+        # Apple checks run iOS and macOS in parallel on Apple Silicon with overlapped simulator boot.
+        self.assertEqual(apple_checks.count("runs-on: macos-26"), 2)
+        self.assertLess(apple_checks.index("simctl bootstatus"), apple_checks.index("build-for-testing"))
         self.assertIn("COMPILER_INDEX_STORE_ENABLE=NO", apple_checks)
 
         # Release uploads run on Apple Silicon; processing wait, beta and appstore run on Ubuntu.

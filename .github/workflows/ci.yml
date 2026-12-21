@@ -146,8 +146,8 @@ jobs:
           CREATE ROLE orbipin LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD :'password';
           SQL
 
-          # Pre-compile all test binaries across all CPU cores before running test suites.
-          go test -race -run='^$' ./...
+          # Pre-compile all test binaries across all CPU cores without executing empty race binaries.
+          go test -race -exec=true ./...
 
           mapfile -t all_pkgs < <(go list ./...)
           mapfile -t pg_pkgs < <(

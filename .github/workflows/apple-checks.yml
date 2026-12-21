@@ -47,15 +47,16 @@ jobs:
           if not choices:
               sys.exit("No iPhone simulator is installed")
           print(max(choices)[1])')
-          # Boot the simulator asynchronously while Xcode compiles so boot latency overlaps with build time.
-          xcrun simctl boot "$udid" >/dev/null 2>&1 || true
-          trap 'xcrun simctl shutdown "$udid" >/dev/null 2>&1 || true' EXIT
+          # Boot the simulator in the background while Xcode compiles against the generic iOS Simulator SDK.
+          xcrun simctl bootstatus "$udid" -b >/dev/null 2>&1 &
+          boot_pid=$!
+          trap 'kill "$boot_pid" >/dev/null 2>&1 || true; xcrun simctl shutdown "$udid" >/dev/null 2>&1 || true' EXIT
           xcodebuild -quiet -project OrbiPin.xcodeproj -scheme OrbiPin \
-            -destination "platform=iOS Simulator,id=$udid" \
+            -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath "$RUNNER_TEMP/dd-ios" \
-            COMPILER_INDEX_STORE_ENABLE=NO ONLY_ACTIVE_ARCH=YES \
+            ARCHS="$(uname -m)" COMPILER_INDEX_STORE_ENABLE=NO ONLY_ACTIVE_ARCH=YES \
             build-for-testing CODE_SIGN_IDENTITY=-
-          xcrun simctl bootstatus "$udid" -b
+          wait "$boot_pid"
           xcodebuild -quiet -project OrbiPin.xcodeproj -scheme OrbiPin \
             -destination "platform=iOS Simulator,id=$udid" \
             -derivedDataPath "$RUNNER_TEMP/dd-ios" \
@@ -63,8 +64,8 @@ jobs:
             test-without-building CODE_SIGN_IDENTITY=-
 
   macos:
-    # Run macOS tests in parallel on a separate Apple Silicon runner pool for fast feedback.
-    runs-on: macos-15
+    # Run macOS tests in parallel on Apple Silicon for fast feedback.
+    runs-on: macos-26
     timeout-minutes: 15
     concurrency:
       group: apple-macos-${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}

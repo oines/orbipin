@@ -41,14 +41,15 @@ jobs:
                      for k,ds in json.load(sys.stdin)["devices"].items() if ".iOS-" in k
                      for d in ds if d["name"] in wanted]
           print(max(choices)[2])')
-          xcrun simctl boot "$udid" >/dev/null 2>&1 || true
-          trap 'xcrun simctl shutdown "$udid" >/dev/null 2>&1 || true' EXIT
+          xcrun simctl bootstatus "$udid" -b >/dev/null 2>&1 &
+          boot_pid=$!
+          trap 'kill "$boot_pid" >/dev/null 2>&1 || true; xcrun simctl shutdown "$udid" >/dev/null 2>&1 || true' EXIT
           xcodebuild -project OrbiPin.xcodeproj -scheme OrbiPinStore -quiet \
-            -destination "platform=iOS Simulator,id=$udid" \
+            -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath "$RUNNER_TEMP/dd-store" \
-            COMPILER_INDEX_STORE_ENABLE=NO ONLY_ACTIVE_ARCH=YES \
+            ARCHS="$(uname -m)" COMPILER_INDEX_STORE_ENABLE=NO ONLY_ACTIVE_ARCH=YES \
             build-for-testing CODE_SIGN_IDENTITY=-
-          xcrun simctl bootstatus "$udid" -b
+          wait "$boot_pid"
           xcrun simctl status_bar "$udid" override --time 9:41 --batteryState charged --batteryLevel 100
           xcodebuild -project OrbiPin.xcodeproj -scheme OrbiPinStore -quiet \
             -destination "platform=iOS Simulator,id=$udid" \

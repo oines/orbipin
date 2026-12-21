@@ -39,8 +39,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Pure Go (CGO_ENABLED=0): test natively on each OS using fast ARM64 macOS.
-        runner: [ubuntu-24.04, macos-15, windows-2025]
+        # Pure Go (CGO_ENABLED=0): test natively on each OS using Apple Silicon macOS.
+        runner: [ubuntu-24.04, macos-26, windows-2025]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     env:
