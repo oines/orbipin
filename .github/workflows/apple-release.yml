@@ -51,7 +51,7 @@ jobs:
     if: >-
       github.event_name == 'workflow_dispatch' && github.repository == 'oines/orbipin' &&
       github.ref == 'refs/heads/main' && (inputs.destination == 'internal' || inputs.destination == 'testflight')
-    runs-on: macos-26
+    runs-on: macos-26-intel
     environment: testflight
     timeout-minutes: 45
     steps:
@@ -84,7 +84,7 @@ jobs:
     if: >-
       github.event_name == 'workflow_dispatch' && github.repository == 'oines/orbipin' &&
       github.ref == 'refs/heads/main' && inputs.destination == 'beta'
-    runs-on: macos-26
+    runs-on: macos-26-intel
     environment: appstore
     timeout-minutes: 10
     steps:
@@ -109,7 +109,7 @@ jobs:
     if: >-
       github.event_name == 'workflow_dispatch' && github.repository == 'oines/orbipin' &&
       github.ref == 'refs/heads/main' && inputs.destination == 'appstore'
-    runs-on: macos-26
+    runs-on: macos-26-intel
     environment: appstore
     timeout-minutes: 10
     steps:

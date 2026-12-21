@@ -2,7 +2,7 @@ name: Preview CLI
 
 on:
   push:
-    branches: [main, 'codex/**']
+    branches: [main]
     paths: ['.github/workflows/preview.yml', 'deploy/preview/**', 'go.mod', 'go.sum', 'server/**', 'skills/**']
   pull_request:
     paths: ['.github/workflows/preview.yml', 'deploy/preview/**', 'go.mod', 'go.sum', 'server/**', 'skills/**']
@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: preview-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.head_ref || github.ref_name }}
+  group: preview-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Reserve arm64 Mac capacity for the iOS build. Still run the native Mac preview smoke test.
+        # Test natively on each OS, building both arm64 and amd64.
         runner: [ubuntu-24.04, macos-26-intel, windows-2025]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20

@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, 'codex/**']
+    branches: [main]
   pull_request:
   # Manual iOS uploads reuse the Apple checks on the selected SHA.
   workflow_call:
@@ -12,7 +12,7 @@ permissions:
 
 # Never discard a pending production change. Release checks have a separate queue.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.head_ref || github.ref_name }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}
   queue: max
 
 jobs:
@@ -37,9 +37,6 @@ jobs:
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
             printf '%s\n' go=false hosted=false apple=true tooling=true >> "$GITHUB_OUTPUT"
             exit 0
-          fi
-          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF_NAME" != main ]]; then
-            BASE=$(git merge-base origin/main HEAD || true)
           fi
           # Unknown comparisons require all tests and never deploy.
           git rev-parse --verify --quiet "$BASE^{commit}" >/dev/null || BASE=
@@ -133,7 +130,8 @@ jobs:
   apple:
     needs: changes
     if: needs.changes.outputs.apple == 'true'
-    runs-on: macos-26
+    # Use the same Xcode image as the archive, independent of arm64 queue capacity.
+    runs-on: macos-26-intel
     timeout-minutes: 25
     defaults:
       run:

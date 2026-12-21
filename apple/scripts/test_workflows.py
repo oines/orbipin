@@ -20,6 +20,12 @@ def block_after(marker):
 
 
 class WorkflowTests(unittest.TestCase):
+    def test_branch_changes_are_checked_once_on_the_pull_request(self):
+        for workflow in (CI, (WORKFLOWS / "preview.yml").read_text()):
+            triggers = workflow.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
+            self.assertIn("  pull_request:\n", triggers)
+            self.assertIn("  push:\n    branches: [main]\n", triggers)
+
     def test_release_has_no_push_or_reusable_entry_point(self):
         triggers = RELEASE.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
         self.assertEqual(re.findall(r"^  (\w+):", triggers, re.MULTILINE), ["workflow_dispatch"])
@@ -67,6 +73,7 @@ class WorkflowTests(unittest.TestCase):
             self.assertEqual(classify("server/internal/api/hosted_test.go"), {"go"})
             self.assertEqual(classify(app), {"apple", "tooling"})
             self.assertEqual(classify(api, app), {"go", "hosted", "apple", "tooling"})
+            self.assertEqual(classify(api, app, event="pull_request"), {"go", "hosted", "apple", "tooling"})
             self.assertEqual(classify(api, ".github/workflows/ci.yml", ".github/workflows/apple-release.yml",
                                       "apple/README.md", "apple/scripts/release.py"), {"go", "hosted", "tooling"})
             self.assertEqual(classify("apple/store/README.md"), {"tooling"})
