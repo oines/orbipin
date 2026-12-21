@@ -8,6 +8,7 @@ import AppKit
 
 struct NodeRenderEnvironment {
     let surfaceId: String
+    let variant: ViewVariant
     let palette: OrbiPalette
     let interaction: OrbiPinInteraction
     let capabilities: OrbiViewCapabilities
@@ -436,13 +437,29 @@ struct NodeView: View {
         }
     }
 
+    private var usesWidgetURLOnly: Bool {
+        guard env.context == .widget else { return false }
+        switch env.variant {
+        case .widgetSmall, .lockScreenRectangular, .lockScreenCircular, .lockScreenInline:
+            return true
+        default:
+            return false
+        }
+    }
+
     @ViewBuilder
     private func linkView(_ node: LinkNode) -> some View {
         if preview {
             linkLabel(node, active: env.capabilities.links && node.resolvedURL != nil)
         } else if env.capabilities.links, let url = node.resolvedURL {
-            Link(destination: url) {
+            if usesWidgetURLOnly {
+                // Small and Lock Screen widgets ignore inline Link; the widget
+                // attaches the primary link via .widgetURL(_:) instead.
                 linkLabel(node, active: true)
+            } else {
+                Link(destination: url) {
+                    linkLabel(node, active: true)
+                }
             }
         } else {
             linkLabel(node, active: false)

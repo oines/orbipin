@@ -22,6 +22,7 @@ public struct OrbiPinInteraction {
 /// Renders a `ViewDocument` node tree with native SwiftUI components.
 public struct OrbiPinView: View {
     private let node: ViewNode?
+    private let variant: ViewVariant
     private let surfaceId: String
     private let palette: OrbiPalette
     private let interaction: OrbiPinInteraction
@@ -38,6 +39,7 @@ public struct OrbiPinView: View {
         capabilities: OrbiViewCapabilities? = nil
     ) {
         self.node = document.node(for: variant)
+        self.variant = variant
         self.surfaceId = surfaceId
         self.palette = palette
         self.interaction = interaction
@@ -55,6 +57,7 @@ public struct OrbiPinView: View {
         capabilities: OrbiViewCapabilities? = nil
     ) {
         self.node = node
+        self.variant = variant
         self.surfaceId = surfaceId
         self.palette = palette
         self.interaction = interaction
@@ -69,6 +72,7 @@ public struct OrbiPinView: View {
                     node: node,
                     env: NodeRenderEnvironment(
                         surfaceId: surfaceId,
+                        variant: variant,
                         palette: palette,
                         interaction: interaction,
                         capabilities: capabilities,

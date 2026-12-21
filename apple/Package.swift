@@ -15,7 +15,7 @@ let package = Package(
                 "ImageCache.swift", "ManagementClient.swift", "ManagementModels.swift",
                 "OrbiPinActionRunner.swift", "OrbiPinClient.swift", "OrbiPinError.swift",
                 "OrbiPinWebSocket.swift", "ScheduleDescription.swift", "ServerMessage.swift",
-                "SharedStore.swift", "StarterCards.swift", "SurfaceState.swift",
+                "SharedStore.swift", "StarterCards.swift", "SurfaceState.swift", "WidgetLinks.swift",
             ],
             sources: ["Cards.swift", "CompactLayout.swift", "JSONValue.swift", "Models.swift",
                       "ServerDate.swift", "ViewCapabilities.swift", "ViewDocument.swift"]

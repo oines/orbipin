@@ -98,15 +98,19 @@ struct OrbiPinWidgetEntryView: View {
 
     @ViewBuilder
     private func surfaceView(_ surface: Surface) -> some View {
+        let tapURL = WidgetLinks.widgetURL(for: surface, variant: family.orbiVariant)
         #if os(iOS)
         if family == .accessoryInline {
             OrbiPinInlineView(document: surface.view, fallbackText: surface.title)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .widgetURL(tapURL)
         } else {
             standardSurfaceView(surface, alignment: family == .accessoryCircular ? .center : .topLeading)
+                .widgetURL(tapURL)
         }
         #else
         standardSurfaceView(surface, alignment: .topLeading)
+            .widgetURL(tapURL)
         #endif
     }
 

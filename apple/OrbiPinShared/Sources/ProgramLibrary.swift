@@ -5,6 +5,7 @@ import SwiftUI
 struct ProgramLibrary: View {
     @ObservedObject var session: DeviceSession
     let disconnect: () async -> Void
+    @Binding var pendingSurfaceID: String?
 
     private enum Route: Hashable {
         case settings
@@ -75,8 +76,19 @@ struct ProgramLibrary: View {
             }
         }
         .environmentObject(session)
+        .environment(\.openURL, OpenURLAction { url in
+            if case .surface(let id) = WidgetLinks.route(for: url) {
+                pendingSurfaceID = id
+                return .handled
+            }
+            return .systemAction
+        })
         .tint(AppStyle.brand)
         .task { await loadPrograms() }
+        .onAppear { openPendingSurface() }
+        .onChange(of: pendingSurfaceID) { _, _ in openPendingSurface() }
+        .onChange(of: session.cards) { _, _ in openPendingSurface() }
+        .onChange(of: session.lastSyncAt) { _, _ in openPendingSurface() }
         .onChange(of: session.connection) { _, status in
             if status == .connected { Task { await loadPrograms() } }
         }
@@ -150,6 +162,18 @@ struct ProgramLibrary: View {
             path.append(.card(id))
         }
         Task { await loadPrograms() }
+    }
+
+    private func openPendingSurface() {
+        guard let target = pendingSurfaceID else { return }
+        if let card = session.cards.first(where: { $0.id == target || $0.members.contains { $0.id == target } }) {
+            pendingSurfaceID = nil
+            if path.last != .card(card.id) {
+                path = [.card(card.id)]
+            }
+        } else if session.lastSyncAt != nil {
+            pendingSurfaceID = nil
+        }
     }
 
     private func refresh() async {

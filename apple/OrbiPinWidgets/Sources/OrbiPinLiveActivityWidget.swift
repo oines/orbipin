@@ -8,8 +8,10 @@ struct OrbiPinLiveActivityWidget: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: OrbiPinActivityAttributes.self) { context in
             lockScreenView(state: context.state)
+                .widgetURL(WidgetLinks.surfaceURL(surfaceId: context.state.surfaceId))
         } dynamicIsland: { context in
             dynamicIslandContent(state: context.state)
+                .widgetURL(WidgetLinks.surfaceURL(surfaceId: context.state.surfaceId))
         }
     }
 
