@@ -1,6 +1,6 @@
 ---
 name: orbipin
-description: Create, edit and manage OrbiPin programs that power Apple widgets, Live Activities, menu bar items and notifications.
+description: Create, edit and manage OrbiPin programs. Test with mock data and preview Apple widgets, Live Activities, Dynamic Island layouts, menu bar items and notifications.
 ---
 
 # OrbiPin
@@ -15,9 +15,9 @@ Skill revision: {{ORBIPIN_REVISION}}
 
 ## Working with programs
 
-Start with `GET /programs`. For a card, find its `cardId` in `GET /surfaces` and follow `programId`. Edit that program so changes survive its next run. A program may have no active cards.
+For local drafts, go straight to Local preview. For existing workspace programs, start with `GET /programs`. For a card, find its `cardId` in `GET /surfaces` and follow `programId`. Edit that program so changes survive its next run. A program may have no active cards.
 
-Use one program for work the user wants to manage together. A manual program works for static content. Compose and preview locally before publishing, checking representative data and button taps.
+Use one program for work the user wants to manage together. A manual program works for static content. Before publishing a new or changed layout, preview it locally with typical and challenging inputs. Keep test data local. A request to preview or test alone does not authorize publishing or a live run.
 
 - Create with `POST /programs`. Read `GET /programs/{id}` before editing. `PUT /programs/{id}` with the changed fields and `expectedUpdatedAt` from that read. On conflict, read again and merge. Preserve other outputs and existing keys.
 - Run with `POST /programs/{id}/run` and `{"payload":{}}` when needed. This is a real run, including alerts and external writes. Match `jobId` to `data.jobId` in `GET /events?programId={id}`. Look for `program.run` with `completed`, a retry, `program.failed` or `job.skipped`.
@@ -26,22 +26,47 @@ Use one program for work the user wants to manage together. A manual program wor
 
 ### Local preview
 
-Use the Agent host's OS and CPU. `GET /tools/preview` lists `platforms` for `linux`, `darwin` and `windows` on `amd64` or `arm64`. Download `GET /tools/preview/{platform}` (e.g. `linux-amd64`), verify `bytes` and `sha256`, then cache the executable by digest. Windows uses `orbipin-preview.exe`.
+Reuse a verified local `orbipin-preview` when available. To install it, choose the Agent host's OS and CPU. `GET /tools/preview` lists `platforms` for `linux`, `darwin` and `windows` on `amd64` or `arm64`. Download `GET /tools/preview/{platform}` (e.g. `linux-amd64`), verify `bytes` and `sha256`, then cache the executable by digest. Windows uses `orbipin-preview.exe`.
 
 ```sh
 orbipin-preview --manifest manifest.json --fixture fixture.json --out draft program.js
 orbipin-preview --out layout view.json
 ```
 
-Use a new output directory. For JS, the optional manifest holds `name`, `displayName`, `symbol`, `behaviors`, `actions`, `permissions` and `triggers`. The fixture can simulate a button tap.
+Use a fresh output directory per case. The tool runs offline with mock credentials and no gVisor. Run only trusted JS. Keep credentials and private URLs out of fixtures and output. For JS, use the intended manifest with `name`, `displayName`, `symbol`, `behaviors`, `actions`, `permissions` and `triggers` as applicable. Omitting `permissions` implicitly allows mocked hosts and can hide a missing HTTP permission.
+
+Each fixture represents one run. For example, simulate a tap on the reading counter below with seven books already counted.
 
 ```json
 {"event":{"type":"action","payload":{"actionId":"finish","params":{}}},"state":{"books":7}}
 ```
 
-The tool runs offline without credentials or gVisor. Use trusted JS or preview JSON directly. Mock HTTP with `"http":[{"url":"https://api.example.com/status","method":"GET","status":200,"body":"{}"}]`.
+#### Test changing values
 
-Inspect `images/overview.png`, individual PNGs and warnings in `images/manifest.json`, and the resulting `surfaces.json`. Check long values, compact layouts, light and dark contrast, expiry and notifications. Adjust and rerun as needed. Apple fonts, symbols and cropping may differ. If local execution or image viewing is unavailable, report what you could check.
+- Exercise the program's actual input path. For JS, vary `event.payload`, initial `state` or mocked `http` responses. HTTP matches method and full URL, and `body` is a string. For static JSON, edit a copy of the bound `view.data` or literal node values directly. Fixtures do not override JSON fields.
+- For variable text, compare a typical value with a long, valid one. Also try missing data, large numbers or errors when relevant. A single-line `text.text` can clip well below its 240-character limit. For oversized upstream input, verify the program produces a valid fallback.
+- For example, if the program reads `JSON.parse(response.body).name`, compare `我的博客` with this mock in `long.json`. Adapt the URL and fields to the program.
+
+```json
+{"http":[{"method":"GET","url":"https://example.com/status","status":200,"body":"{\"name\":\"华南生产环境 · 个人博客与图片存储服务可用性监控\",\"status\":\"online\"}"}]}
+```
+
+```sh
+orbipin-preview --manifest manifest.json --fixture long.json --out draft-long program.js
+```
+
+#### Inspect the results
+
+- Compare `surfaces.json` with the expected values, expiry and notifications. In `images/manifest.json`, inspect each frame's optional `warnings` **even on exit 0**. Open `images/overview.png` and the relevant full-size PNGs. Check light/dark contrast, clipping, missing glyphs and placeholders.
+- For Live Activities, preview the full publish body with `title`, `view` and `presentations` including `"live_activity"`. A bare View v2 JSON defaults to widgets and skips the 4096-byte Live Activity check and island previews. Inspect the Lock Screen and all three island layouts (minimal, compact left/right, expanded). Ensure long labels leave the important status, value or timer visible.
+- Island frames are always dark. `islandCompactLeading` combines both sides and `islandExpandedBottom` combines the expanded regions.
+- If content is lost, use a shorter label or a dedicated compact variant, preserve detail on larger layouts, then rerun the same cases. Report material warnings and what remains unverified. PNGs approximate Apple fonts, symbols and cropping. They cannot verify device delivery or interaction. If tools or image viewing are unavailable, say which checks you could perform.
+
+#### Test behavior
+
+- Fixtures accept `manual`, `action` and `webhook`. An injected tap bypasses routing. Cross-check each enabled button or toggle against the action trigger, handler and `actions` entry. Check the resulting card after the tap.
+- Use RFC 3339 `now` and read `ctx.now` in JS for reproducible timers. The fixture does not freeze `Date.now()`. Interval and cron configurations are checked, but scheduled events cannot be simulated directly.
+- Runs do not share state or prior cards. For uptime alerts, seed the previous status separately for first failure, continued outage and recovery. Check that only intended transitions emit alerts. For expected silence with no card or notification, omit `--out` and inspect stdout JSON. There is nothing to render.
 
 ### Skill updates
 
@@ -373,7 +398,7 @@ Use the same `actionId` for a `button` or `toggle`, its action trigger and the `
 
 ## Surfaces and events
 
-Match a program’s outputs by filtering `surfaces` locally on `programId`. Different sizes of one widget belong in `view.variants`. For an existing standalone card with no `programId`, update it directly by surface ID. Keep direct publication for explicit standalone requests.
+Fetch a program’s active cards with `GET /surfaces?programId={id}&status=active`. A sanitized copy of the response can be previewed directly as JSON. Different sizes of one widget belong in `view.variants`. For an existing standalone card with no `programId`, update it directly by surface ID. Keep direct publication for explicit standalone requests.
 
 - `POST /surfaces` with `{key?, cardKey?, cardTitle?, cardSymbol?, title, presentations?, view, expiresAt?}`. The same `key` updates a standalone surface.
 - `PUT /surfaces/{id}` with `{title?, presentations?, view?, expiresAt?}`.

@@ -7,11 +7,13 @@ import (
 	"errors"
 	"flag"
 	"image/png"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -136,21 +138,22 @@ func TestProgramDescriptionsInManifest(t *testing.T) {
 	}
 }
 
-func TestSkillOfflinePreview(t *testing.T) {
+func skillJSONExample(t *testing.T, heading string) string {
+	t.Helper()
 	// Windows checkouts may embed the Markdown with CRLF line endings.
 	document := strings.ReplaceAll(skills.Template, "\r\n", "\n")
-	example := func(heading string) string {
-		t.Helper()
-		_, tail, _ := strings.Cut(document, heading)
-		_, body, _ := strings.Cut(tail, "```json\n")
-		data, _, ok := strings.Cut(body, "\n```")
-		if !ok {
-			t.Fatalf("missing example for %s", heading)
-		}
-		return data
+	_, tail, _ := strings.Cut(document, heading)
+	_, body, _ := strings.Cut(tail, "```json\n")
+	data, _, ok := strings.Cut(body, "\n```")
+	if !ok {
+		t.Fatalf("missing example for %s", heading)
 	}
+	return data
+}
+
+func TestSkillOfflinePreview(t *testing.T) {
 	var input map[string]any
-	if err := json.Unmarshal([]byte(example("### Example program")), &input); err != nil {
+	if err := json.Unmarshal([]byte(skillJSONExample(t, "### Example program")), &input); err != nil {
 		t.Fatal(err)
 	}
 	source := input["source"].(string)
@@ -160,12 +163,62 @@ func TestSkillOfflinePreview(t *testing.T) {
 		t.Fatal(err)
 	}
 	manifest := writeFile(t, "manifest.json", string(b))
-	fixture := writeFile(t, "fixture.json", example("### Local preview"))
+	fixture := writeFile(t, "fixture.json", skillJSONExample(t, "### Local preview"))
 	_, _, rows := runOK(t, source, "--manifest", manifest, "--fixture", fixture, "-")
 	if len(rows) != 1 || !bytes.Contains(rows[0].View, []byte(`"text":"8"`)) {
 		t.Fatalf("expected to count a book, got %+v", rows)
 	}
-	runOK(t, example("## View document"), "-")
+	runOK(t, skillJSONExample(t, "## View document"), "-")
+}
+
+func TestSkillLongServiceName(t *testing.T) {
+	// Exercise the documented HTTP mock through JS and the actual PNG renderer.
+	// The input is valid even when the compact layout has to truncate it.
+	const program = `export function run() {
+		const response = orbipin.fetch("https://example.com/status");
+		const name = JSON.parse(response.body).name;
+		const label = {type:"text", text:name, maxLines:1};
+		orbipin.surface.publish({
+			title:"Uptime", presentations:["widget","live_activity"],
+			view:{version:2, root:label, variants:{
+				islandCompactLeading:label,
+				islandCompactTrailing:{type:"text", text:"OK"}
+			}}
+		});
+	}`
+	spec := writeFile(t, "manifest.json", `{"name":"uptime","permissions":{"surfaces":true,"http":["example.com"]}}`)
+	long := writeFile(t, "long.json", skillJSONExample(t, "#### Test changing values"))
+	dir := filepath.Join(t.TempDir(), "draft-long")
+	args := []string{"--manifest", spec, "--fixture", long, "--out", dir, "-"}
+	var logs bytes.Buffer
+	if err := run(t.Context(), args, strings.NewReader(program), io.Discard, &logs); err != nil {
+		t.Fatalf("preview: %v (%s)", err, logs.String())
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "images", "manifest.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var report struct {
+		Frames []struct {
+			Target   string
+			Warnings []string
+		}
+	}
+	if err := json.Unmarshal(data, &report); err != nil {
+		t.Fatal(err)
+	}
+	for _, target := range []string{"widgetSmall", "islandCompactLeading"} {
+		found := false
+		for _, frame := range report.Frames {
+			if frame.Target == target && slices.Contains(frame.Warnings, "Text may truncate at this size") {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("missing %s truncation warning: %+v", target, report.Frames)
+		}
+	}
 }
 
 func TestDeadlinesAndHelp(t *testing.T) {
