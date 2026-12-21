@@ -1,0 +1,29 @@
+[Unit]
+Description=Upload encrypted OrbiPin snapshots to off-site object storage
+After=network-online.target orbipin-backup.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=orbipin-backup-sync
+Group=orbipin-backup-sync
+ExecStart=/usr/bin/python3 -I -B /usr/local/lib/orbipin/backup-upload.py
+StateDirectory=orbipin-backup-sync
+StateDirectoryMode=0700
+LoadCredential=sync:/etc/orbipin-backup-sync
+UMask=0077
+TimeoutStartSec=20min
+Nice=15
+IOSchedulingClass=idle
+MemoryMax=64M
+TasksMax=8
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ReadOnlyPaths=/var/backups/orbipin
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6
+CapabilityBoundingSet=

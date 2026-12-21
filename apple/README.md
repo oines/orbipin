@@ -96,14 +96,15 @@ python3 -B apple/scripts/local_release.py 1.0 2 --upload
 
 脚本拒绝覆盖已有归档，并检查本机其他日期的同版本、同构建号记录。其他机器和 CI 上的上传记录仍以 App Store Connect 为准。若已经归档或上传中断，先查 Apple 的处理状态。确认未收到时，可从 Organizer 选择对应归档，用 TestFlight Internal Only 重试。
 
-### GitHub Actions 自动内测
+### GitHub Actions 自动测试与逐级晋升
 
 将 iOS 主 App、小组件、共享代码、`apple/project.yml` 或 iOS 发布流程的改动推到 `oines/orbipin` 的 `main` 后，[CI](../.github/workflows/ci.yml) 会等待测试与密钥扫描通过，再调用[发布工作流](../.github/workflows/apple-release.yml)。单改文档、商店资料、测试、服务端或 Mac 专用代码不会发包。
 
-- 版本号取自 `project.yml` 的 `MARKETING_VERSION`。构建号使用 CI 运行编号，允许跳号。手动发布同一版本时请避开自动构建号。
-- 自动生成的包仅供内部测试。Apple 处理完成且构建出现在 `OrbiPin Internal` 内部组后，任务才会成功。该组须在 App Store Connect 中启用自动分发。
-- Apple 处理超过 30 分钟时，先看 App Store Connect 的上传状态。已出现在构建列表的同号内测包可以在原 CI 运行中选择 **Re-run failed jobs** 继续检查，不会再次上传。被 Apple 判为无效的包需要修复后重新构建。
-- `testflight` 环境只接受 `main` 分支，无需人工批准。`appstore` 单独保留必选审核人，自动内测不提交 App Review。合入前请检查工作流、Xcode 工程与构建脚本的改动。
+- 版本号取自 `project.yml` 的 `MARKETING_VERSION`。构建号使用 CI 运行编号，允许跳号。手动发布同一版本时请避开自动构建号（例如使用 `19.1`）。
+- 自动推送上传的是具备外测和提审资格的常规 TestFlight 构建（`APP_STORE_ELIGIBLE`），但仍**仅自动分发到 `OrbiPin Internal` 内部组**，绝不自动邀请外部用户或提审。该组须在 App Store Connect 中启用自动分发。真机验证通过后，可直接把同一构建号晋升到公测组或正式提审，无需重打包。
+- 自动推送和手动上传都会在打包前校验证书与描述文件的有效期（已过期立即失败，剩余不足 30 天发出 GitHub Actions 警告），并在上传后轮询确认 Apple 处理完成且已进入 `OrbiPin Internal`。
+- Apple 处理超过 30 分钟时，先看 App Store Connect 的上传状态。已出现在构建列表的同号构建可以在原 CI 运行中选择 **Re-run failed jobs** 继续检查，不会再次上传。被 Apple 判为无效的包需要修复后重新构建。
+- `testflight` 环境只接受 `main` 分支，无需人工批准。`appstore` 单独保留必选审核人，外测晋升（`beta`）与正式提审（`appstore`）均走 `appstore` 环境。合入前请检查工作流、Xcode 工程与构建脚本的改动。
 
 ### 签名凭据与手动发布
 
@@ -125,13 +126,14 @@ python3 -B apple/scripts/local_release.py 1.0 2 --upload
 
 在 Actions → iOS release → Run workflow 选择 `main`，输入版本号、构建号，并选择发布目标。
 
-| 目标 | 操作 |
-| --- | --- |
-| `internal`（默认） | 上传内测专用包，仅限内部 TestFlight 测试组 |
-| `testflight` | 上传可供内测、外测或后续提审的包。此步骤不自动邀请用户或提审 |
-| `appstore` | 选择已上传、可提审且完成测试的同一构建，提交 App Review |
+| 目标 | 环境 | 操作 |
+| --- | --- | --- |
+| `testflight`（默认） | `testflight` | 上传可供内测、外测或后续提审的常规构建，并验证进入 `OrbiPin Internal`。版本号留空时默认读取 `project.yml`。不自动邀请外部用户或提审 |
+| `beta` | `appstore` | 选择已验证通过的同一构建，更新中英文测试说明（可选），加入外部测试组（默认 `Public Beta`）并按需提交 Beta App Review，不重打包 |
+| `appstore` | `appstore` | 选择已上传、可提审且完成测试的同一构建，提交 App Review，不重打包 |
+| `internal` | `testflight` | 上传内测专用包（`INTERNAL_ONLY`），仅限内部 TestFlight 测试组，不可转为外测或正式版 |
 
-两个上传选项都使用 `testflight` 环境。在一次性 macOS Runner 的临时钥匙串中导入签名身份，归档主 App 和小组件，直接[上传 App Store Connect](https://developer.apple.com/help/app-store-connect/manage-builds/upload-builds/)。签名包不发布为 GitHub 制品。如需外测，另在 App Store Connect 配置外部测试组、出口合规和外部测试审核。
+`testflight` 和 `internal` 两个上传选项都在一次性 macOS Runner 的临时钥匙串中导入签名身份，校验证书与描述文件有效期后归档主 App 和小组件，直接[上传 App Store Connect](https://developer.apple.com/help/app-store-connect/manage-builds/upload-builds/) 并轮询校验处理结果。签名包不发布为 GitHub 制品。首次外测前，请先在 App Store Connect 填写 TestFlight 测试信息、审核联系人并创建外部测试组（公开链接在首次 Beta App 审核通过后开启）。
 
 ### 正式提审
 

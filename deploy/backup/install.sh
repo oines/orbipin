@@ -5,7 +5,9 @@ recipient=$(realpath "${1:?supply a file containing the public age recipient}")
 grep -Eq '^age1[a-z0-9]+$' "$recipient"
 age -R "$recipient" </dev/null >/dev/null
 cd "$(dirname "$0")"
-install -d -o postgres -g postgres -m 0700 /var/backups/orbipin
+if [[ ! -d /var/backups/orbipin ]]; then
+    install -d -o postgres -g postgres -m 0700 /var/backups/orbipin
+fi
 install -d -m 0755 /etc/orbipin-backup
 dst=/etc/orbipin-backup/recipient
 if [[ -e $dst ]] && ! cmp -s "$recipient" "$dst"; then

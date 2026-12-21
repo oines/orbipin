@@ -1,23 +1,36 @@
 name: iOS release
-run-name: iOS ${{ inputs.version }} (${{ inputs.build }}) → ${{ inputs.destination }}
+run-name: iOS ${{ inputs.version || 'main' }} (${{ inputs.build || github.run_number }}) → ${{ github.event_name == 'push' && 'testflight' || inputs.destination }}
 
 on:
   workflow_call:
   workflow_dispatch:
     inputs:
       destination:
-        description: Internal only, regular TestFlight, or submit a tested build for App Review
+        description: Upload to TestFlight (app-store-eligible), internal-only, promote to external beta, or submit for App Review
         required: true
         type: choice
-        default: internal
-        options: [internal, testflight, appstore]
+        default: testflight
+        options: [testflight, beta, appstore, internal]
       version:
-        description: App Store version, e.g. 1.0
-        required: true
+        description: App Store version, e.g. 1.0 (optional for uploads; required for beta/appstore)
+        required: false
         type: string
       build:
-        description: Unique build number for TestFlight, or the tested build number for App Review
+        description: Unique build number to upload, or the tested build number to promote/submit
         required: true
+        type: string
+      group:
+        description: External TestFlight group name (used only for beta)
+        required: false
+        default: Public Beta
+        type: string
+      whats_new_en:
+        description: English What to Test notes (optional, used only for beta)
+        required: false
+        type: string
+      whats_new_zh:
+        description: Simplified Chinese What to Test notes (optional, used only for beta)
+        required: false
         type: string
 
 permissions:
@@ -51,7 +64,7 @@ jobs:
           xcodegen generate
       - name: Archive, sign and upload to TestFlight
         env:
-          DESTINATION: ${{ github.event_name == 'push' && 'internal' || inputs.destination }}
+          DESTINATION: ${{ github.event_name == 'push' && 'testflight' || inputs.destination }}
           MANUAL_VERSION: ${{ inputs.version }}
           MANUAL_BUILD: ${{ inputs.build }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
@@ -67,6 +80,31 @@ jobs:
           fi
           python3 -B apple/scripts/release.py "$DESTINATION"
 
+  beta:
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.repository == 'oines/orbipin' &&
+      github.ref == 'refs/heads/main' && inputs.destination == 'beta'
+    runs-on: macos-26
+    environment: appstore
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Validate release tooling
+        run: python3 -B -m unittest discover -s apple/scripts
+      - name: Promote the tested build to external TestFlight
+        env:
+          VERSION: ${{ inputs.version }}
+          BUILD: ${{ inputs.build }}
+          BETA_GROUP: ${{ inputs.group }}
+          WHATS_NEW_EN: ${{ inputs.whats_new_en }}
+          WHATS_NEW_ZH: ${{ inputs.whats_new_zh }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+        run: python3 -B apple/scripts/release.py beta
+
   appstore:
     if: >-
       github.event_name == 'workflow_dispatch' && github.repository == 'oines/orbipin' &&
@@ -78,6 +116,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Validate release tooling
+        run: python3 -B -m unittest discover -s apple/scripts
       - name: Submit the tested build for App Review
         env:
           VERSION: ${{ inputs.version }}
@@ -85,4 +125,4 @@ jobs:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
-        run: python3 apple/scripts/release.py appstore
+        run: python3 -B apple/scripts/release.py appstore

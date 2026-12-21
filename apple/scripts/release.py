@@ -1,7 +1,8 @@
-"""iOS signing, internal TestFlight delivery and manual App Review submissions."""
+"""iOS signing, TestFlight delivery, external beta promotion and manual App Review submissions."""
 
 import base64
 import contextlib
+from datetime import datetime, timedelta, timezone
 import http.client
 import json
 import os
@@ -20,6 +21,8 @@ APPLE = Path(__file__).resolve().parent.parent
 APP = "com.orbipin.app"
 WIDGET = APP + ".widgets"
 INTERNAL_GROUP = "OrbiPin Internal"
+EXTERNAL_GROUP = "Public Beta"
+EXPIRY_WARNING_DAYS = 30
 
 
 def require(value, message):
@@ -53,10 +56,10 @@ def project_version():
     return require(version, "Invalid MARKETING_VERSION in apple/project.yml").group(2)
 
 
-def run(*args):
+def run(*args, data=None):
     # The preflight calls altool before the signing assets are consumed.
     env = {k: v for k, v in os.environ.items() if not k.startswith(("IOS_", "ASC_"))}
-    result = subprocess.run(args, cwd=APPLE, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    result = subprocess.run(args, cwd=APPLE, env=env, input=data, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     if result.returncode:
         message = f"{args[0]} failed during {args[1]} (exit {result.returncode})"
         if args[0] == "xcodebuild":
@@ -75,6 +78,32 @@ def run(*args):
     return result.stdout
 
 
+def check_expiry(label, expiry, *, now=None):
+    require(isinstance(expiry, datetime), f"Missing expiration date for {label}")
+    if expiry.tzinfo is None:
+        expiry = expiry.replace(tzinfo=timezone.utc)
+    else:
+        expiry = expiry.astimezone(timezone.utc)
+    current = now or datetime.now(timezone.utc)
+    remaining = expiry - current
+    if remaining.total_seconds() <= 0:
+        raise SystemExit(f"{label} expired on {expiry:%Y-%m-%d}")
+    if remaining < timedelta(days=EXPIRY_WARNING_DAYS):
+        print(f"::warning::{label} expires in {remaining.days} days ({expiry:%Y-%m-%d})", flush=True)
+
+
+def check_certificate_expiry(cert_pem, *, now=None):
+    output = run("openssl", "x509", "-noout", "-enddate", data=cert_pem).decode("ascii", errors="replace")
+    match = re.search(r"notAfter=(.+)", output)
+    require(match, "Could not read Apple Distribution certificate expiration date")
+    raw = " ".join(match.group(1).strip().split())
+    try:
+        expiry = datetime.strptime(raw, "%b %d %H:%M:%S %Y GMT").replace(tzinfo=timezone.utc)
+    except ValueError:
+        raise SystemExit("Unexpected Apple Distribution certificate expiration format") from None
+    check_expiry("Apple Distribution certificate", expiry, now=now)
+
+
 @contextlib.contextmanager
 def signing_identity(directory, certificate, password):
     p12 = directory / "distribution.p12"
@@ -87,6 +116,8 @@ def signing_identity(directory, certificate, password):
         run("security", "set-keychain-settings", "-lut", "2700", keychain)
         run("security", "unlock-keychain", "-p", key, keychain)
         run("security", "import", p12, "-k", keychain, "-P", password, "-T", "/usr/bin/codesign")
+        cert_pem = run("security", "find-certificate", "-c", "Apple Distribution", "-p", keychain)
+        check_certificate_expiry(cert_pem)
         run("security", "set-key-partition-list", "-S", "apple-tool:,apple:,codesign:", "-s", "-k", key, keychain)
         run("security", "list-keychains", "-d", "user", "-s", keychain, *previous)
         yield
@@ -105,6 +136,7 @@ def profile(directory, raw, bundle):
     team, uuid, rights = info["TeamIdentifier"][0], info["UUID"], info["Entitlements"]
     require(re.fullmatch("[A-Z0-9]{10}", team) and re.fullmatch("[A-Fa-f0-9-]{36}", uuid),
             "Invalid profile metadata")
+    check_expiry(f"Provisioning profile for {bundle}", info.get("ExpirationDate"))
     require(rights["application-identifier"].endswith("." + bundle) and
             not info.get("ProvisionedDevices") and not info.get("ProvisionsAllDevices") and
             not rights.get("get-task-allow") and rights.get("aps-environment") == "production" and
@@ -179,12 +211,12 @@ def upload(directory, version, build, api_key, issuer, p8, *, internal_only):
 def apple_api(api_key, issuer, p8):
     token = None
 
-    def request(method, path, filters=None, data=None):
+    def request(method, path, filters=None, data=None, *, optional=False):
         nonlocal token
         url = "/v1/" + path
         if filters:
             url += "?" + urlencode({f"filter[{k}]": v for k, v in filters.items()})
-        body = json.dumps({"data": data}) if data else None
+        body = json.dumps({"data": data}) if data is not None else None
         # Only retry reads. An interrupted App Review mutation may already have succeeded.
         for attempt in range(3):
             if token is None:
@@ -201,6 +233,8 @@ def apple_api(api_key, issuer, p8):
                 status = None
             if status and 200 <= status < 300:
                 return json.loads(payload)["data"] if payload else None
+            if optional and method == "GET" and status == 404:
+                return None
             if method != "GET" or attempt == 2:
                 break
             if status == 401:
@@ -215,8 +249,10 @@ def apple_api(api_key, issuer, p8):
     return request
 
 
-def deliver_internal(request, version, build, publish, *, rerun):
+def deliver(request, version, build, publish, *, internal_only, rerun):
     label = f"OrbiPin {version} ({build})"
+    audience = "INTERNAL_ONLY" if internal_only else "APP_STORE_ELIGIBLE"
+    kind = "internal testing" if internal_only else "TestFlight"
     apps = request("GET", "apps", filters={"bundleId": APP})
     require(len(apps) == 1, "Expected one OrbiPin app in App Store Connect")
     app_id = apps[0]["id"]
@@ -236,7 +272,7 @@ def deliver_internal(request, version, build, publish, *, rerun):
     if target:
         require(rerun, f"{label} already exists. Check the build number before starting a new run.")
     else:
-        print(f"Publishing {label} for internal testing", flush=True)
+        print(f"Publishing {label} for {kind}", flush=True)
         publish()
 
     deadline = time.monotonic() + 30 * 60
@@ -251,17 +287,82 @@ def deliver_internal(request, version, build, publish, *, rerun):
             require(not attrs.get("expired"), f"{label} has expired")
             waiting = "Apple to finish processing"
             if state == "VALID":
-                require(attrs.get("buildAudienceType") == "INTERNAL_ONLY", f"{label} is not internal-only")
+                actual = attrs.get("buildAudienceType")
+                require(actual == audience, f"{label} audience is {actual}, expected {audience}")
                 # The Developer key can filter builds by group but cannot list groups on a build.
                 assigned = request("GET", "builds", filters=filters | {"betaGroups": internal[0]})
                 if any(item["id"] == target["id"] for item in assigned):
-                    print(f"{label} is valid and assigned to {INTERNAL_GROUP}.", flush=True)
+                    print(f"{label} is valid ({audience}) and assigned to {INTERNAL_GROUP}.", flush=True)
                     return
                 waiting = f"assignment to {INTERNAL_GROUP}"
         print(f"{label} is waiting for {waiting}.", flush=True)
         time.sleep(30)
         target = None
     raise SystemExit(f"Timed out waiting for {waiting} for {label}. Check TestFlight and re-run this job.")
+
+
+def promote_beta(request, version, build, group_name, notes=None):
+    group_name = (group_name or "").strip()
+    require(group_name and len(group_name) <= 100 and not re.search(r"[\r\n\t]", group_name),
+            "Invalid external TestFlight group name")
+
+    def one(path, **filters):
+        items = request("GET", path, filters=filters)
+        require(len(items) == 1, f"Expected one matching {path.split('/')[-1]} resource")
+        return items[0]
+
+    app_id = one("apps", bundleId=APP)["id"]
+    groups = request("GET", "betaGroups", filters={"app": app_id})
+    external = [g["id"] for g in groups if g["attributes"].get("name") == group_name
+                and g["attributes"].get("isInternalGroup") is False]
+    require(len(external) == 1, f"Expected one external group named {group_name}")
+    group_id = external[0]
+
+    filters = {
+        "app": app_id, "version": build, "processingState": "VALID", "expired": "false",
+        "buildAudienceType": "APP_STORE_ELIGIBLE",
+        "preReleaseVersion.version": version, "preReleaseVersion.platform": "IOS",
+    }
+    build_id = one("builds", **filters)["id"]
+
+    cleaned = {locale: text.strip() for locale, text in (notes or {}).items() if text and text.strip()}
+    if cleaned:
+        for locale, text in cleaned.items():
+            require(len(text) <= 4000, f"Release notes for {locale} exceed 4000 characters")
+        existing_locs = {
+            item["attributes"]["locale"]: item["id"]
+            for item in request("GET", f"builds/{build_id}/betaBuildLocalizations")
+        }
+        for locale, text in cleaned.items():
+            if locale in existing_locs:
+                request("PATCH", f"betaBuildLocalizations/{existing_locs[locale]}", data={
+                    "type": "betaBuildLocalizations", "id": existing_locs[locale],
+                    "attributes": {"whatsNew": text},
+                })
+            else:
+                request("POST", "betaBuildLocalizations", data={
+                    "type": "betaBuildLocalizations",
+                    "attributes": {"locale": locale, "whatsNew": text},
+                    "relationships": {"build": {"data": {"type": "builds", "id": build_id}}},
+                })
+
+    assigned = request("GET", "builds", filters=filters | {"betaGroups": group_id})
+    if not any(item["id"] == build_id for item in assigned):
+        request("POST", f"betaGroups/{group_id}/relationships/builds",
+                data=[{"type": "builds", "id": build_id}])
+
+    submission = request("GET", f"builds/{build_id}/betaAppReviewSubmission", optional=True)
+    state = submission["attributes"].get("betaReviewState") if submission else None
+    if state == "REJECTED":
+        raise SystemExit(f"OrbiPin {version} ({build}) was rejected by Beta App Review. Upload a fixed build.")
+    if state in ("WAITING_FOR_REVIEW", "IN_REVIEW", "APPROVED"):
+        print(f"OrbiPin {version} ({build}) assigned to {group_name} (Beta App Review: {state}).", flush=True)
+        return
+    request("POST", "betaAppReviewSubmissions", data={
+        "type": "betaAppReviewSubmissions",
+        "relationships": {"build": {"data": {"type": "builds", "id": build_id}}},
+    })
+    print(f"OrbiPin {version} ({build}) assigned to {group_name} and submitted for Beta App Review.", flush=True)
 
 
 def submit(request, version, build):
@@ -302,15 +403,18 @@ def submit(request, version, build):
 
 def main(destination):
     event = os.environ.get("GITHUB_EVENT_NAME")
-    automatic = event == "push" and destination == "internal"
+    automatic = event == "push" and destination == "testflight"
     require(os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("GITHUB_REF") == "refs/heads/main"
             and os.environ.get("GITHUB_REPOSITORY") == "oines/orbipin"
             and (automatic or event == "workflow_dispatch"),
-            "Requires a manual dispatch or internal release on push to oines/orbipin main")
-    require(destination in ("internal", "testflight", "appstore"), "Unexpected release destination")
+            "Requires a manual dispatch or TestFlight release on push to oines/orbipin main")
+    require(destination in ("internal", "testflight", "beta", "appstore"), "Unexpected release destination")
     if automatic:
         version, build = project_version(), os.environ.get("GITHUB_RUN_NUMBER", "")
         require(re.fullmatch(r"[1-9][0-9]*", build), "Invalid GitHub run number")
+    elif destination in ("internal", "testflight"):
+        version = os.environ.pop("VERSION", "").strip() or project_version()
+        build = setting("BUILD")
     else:
         version, build = setting("VERSION"), setting("BUILD")
     validate(version, build)
@@ -322,14 +426,22 @@ def main(destination):
         directory = Path(root)
         p8 = directory / f"AuthKey_{key}.p8"
         p8.write_bytes(decode("ASC_KEY_P8_BASE64"))
-        if automatic:
-            deliver_internal(apple_api(key, issuer, p8), version, build,
-                             lambda: upload(directory, version, build, key, issuer, p8, internal_only=True),
-                             rerun=int(os.environ.get("GITHUB_RUN_ATTEMPT", "1")) > 1)
-        elif destination in ("internal", "testflight"):
-            upload(directory, version, build, key, issuer, p8, internal_only=destination == "internal")
+        api = apple_api(key, issuer, p8)
+        if destination in ("internal", "testflight"):
+            internal_only = destination == "internal"
+            deliver(api, version, build,
+                    lambda: upload(directory, version, build, key, issuer, p8, internal_only=internal_only),
+                    internal_only=internal_only,
+                    rerun=int(os.environ.get("GITHUB_RUN_ATTEMPT", "1")) > 1)
+        elif destination == "beta":
+            group = os.environ.pop("BETA_GROUP", "").strip() or EXTERNAL_GROUP
+            notes = {
+                "en-US": os.environ.pop("WHATS_NEW_EN", ""),
+                "zh-Hans": os.environ.pop("WHATS_NEW_ZH", ""),
+            }
+            promote_beta(api, version, build, group, notes)
         else:
-            submit(apple_api(key, issuer, p8), version, build)
+            submit(api, version, build)
             print("Submitted for App Review. Release manually in App Store Connect after approval.")
 
 

@@ -109,7 +109,11 @@ jobs:
           CREATE DATABASE orbipin_ci OWNER orbipin;
           SQL
           echo "ORBIPIN_TEST_POSTGRES=postgres://orbipin:$password@127.0.0.1:5432/orbipin_ci?sslmode=disable" >> "$GITHUB_ENV"
-      - run: python3 -B -m unittest discover -s deploy
+      - name: Test deployment and operations tooling
+        run: |
+          for dir in deploy deploy/backup deploy/monitor deploy/stats deploy/analytics; do
+            python3 -B -m unittest discover -s "$dir"
+          done
       - run: go vet ./...
       # The API scheduler and store fixtures use the same disposable database.
       - run: go test -race ./...
@@ -128,8 +132,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Test release checks
-        run: python3 -B -m unittest discover -s scripts
+      - name: Test release and store metadata checks
+        run: |
+          python3 -B -m unittest discover -s scripts
+          python3 -B -m unittest discover -s store
       - name: Generate the Xcode project
         run: |
           command -v xcodegen >/dev/null || brew install xcodegen
@@ -153,6 +159,23 @@ jobs:
         run: >-
           xcodebuild -quiet -project OrbiPin.xcodeproj -scheme OrbiPinMac
           -destination 'platform=macOS' test CODE_SIGNING_ALLOWED=NO
+
+  gate:
+    name: CI
+    if: always()
+    needs: [secrets, server, apple]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Verify required checks passed
+        env:
+          SECRETS: ${{ needs.secrets.result }}
+          SERVER: ${{ needs.server.result }}
+          APPLE: ${{ needs.apple.result }}
+        run: |
+          test "$SECRETS" = success
+          test "$SERVER" = success -o "$SERVER" = skipped
+          test "$APPLE" = success -o "$APPLE" = skipped
 
   deploy:
     name: Deploy hosted API

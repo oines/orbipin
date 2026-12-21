@@ -108,4 +108,23 @@ systemctl list-timers orbipin-backup.timer
 journalctl -u orbipin-backup.service --no-pager -n 10
 ```
 
-建议定期拉取 `/var/backups/orbipin/*.dump.age` 到另一台设备，并保留凭据主密钥的离线加密副本。恢复前用 `age -d -i backup.agekey file.dump.age | pg_restore --list` 验证归档。恢复演练使用独立集群和空库。不要把已删除的用户数据直接从旧快照带回生产环境。
+建议定期拉取 `/var/backups/orbipin/*.dump.age` 到另一台设备，或启用下方自动异地同步，并保留凭据主密钥的离线加密副本。恢复前用 `age -d -i backup.agekey file.dump.age | pg_restore --list` 验证归档。恢复演练使用独立集群和空库。不要把已删除的用户数据直接从旧快照带回生产环境。
+
+### 自动异地同步（S3 / Cloudflare R2，可选）
+
+[同步脚本](backup/upload.py)由独立的无特权账号 `orbipin-backup-sync` 每天 UTC 02:10 运行，只读 `/var/backups/orbipin/` 中已用 `age` 加密的 `orbipin-YYYY-MM-DD.dump.age` 文件，并通过标准库 AWS SigV4 `PUT` 上传到对象存储。数据库备份任务仍保持无公网访问。脚本只做上传不做删除，建议为对象存储签发**仅允许写入（PutObject）**的凭据，并在存储桶侧配置 14–30 天生命周期规则。
+
+在主机创建仅 root 可读的 `/etc/orbipin-backup-sync/`（权限 `0700`），写入下列单行文件（权限 `0600`）：
+
+- `endpoint`：纯 HTTPS 接口地址，例如 `https://<account-id>.r2.cloudflarestorage.com`
+- `bucket`：存储桶名称
+- `access_key_id`、`secret_access_key`：仅限写入目标前缀的访问密钥
+- `region`（可选，默认 `auto`）、`prefix`（可选，默认 `orbipin`）
+
+在仓库根目录以 root 执行安装与首次同步验证：
+
+```sh
+bash deploy/backup/install-sync.sh
+systemctl list-timers orbipin-backup-sync.timer
+journalctl -u orbipin-backup-sync.service --no-pager -n 10
+```

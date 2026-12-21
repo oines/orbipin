@@ -76,3 +76,16 @@ class MonitorTest(unittest.TestCase):
     @patch.object(Path, "read_text", return_value="MemAvailable: 65535 kB")
     def test_low_host_resources_and_service_failure(self, *_):
         self.assertEqual({"disk", "memory", *check.UNITS}, check.collect())
+
+    @patch.object(check, "check_api", return_value=set())
+    @patch.object(check.shutil, "disk_usage", return_value=(25 << 30, 5 << 30, 20 << 30))
+    @patch.object(Path, "read_text", return_value="MemAvailable: 524288 kB")
+    def test_failed_backup_units_surface_as_alerts(self, *_):
+        def fake_systemctl(args, **_kwargs):
+            unit = args[-1]
+            if args[1] == "is-active":
+                return unittest.mock.Mock(returncode=0)
+            return unittest.mock.Mock(returncode=0 if unit == "orbipin-backup" else 1)
+
+        with patch.object(check.subprocess, "run", side_effect=fake_systemctl):
+            self.assertEqual({"backup"}, check.collect())

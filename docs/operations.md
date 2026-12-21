@@ -24,6 +24,7 @@ journalctl -u orbipin -u orbipin-sandbox --since '10 minutes ago'
 | `sandbox` | 8 秒内未等到可用的预热实例。检查沙箱服务状态和 [隔离进程验收](../deploy/sandbox/README.md)，不要绕过沙箱执行。 |
 | `disk` | 根目录或 PostgreSQL 所在分区可用空间低于 10% 或 1 GiB，或无法获取容量。用 `df -h` 与 `journalctl --disk-usage` 排查。不要直接删除数据库文件。 |
 | `memory` | Linux 的 `MemAvailable` 低于 64 MiB 或读数缺失。用 `free -h`、`systemd-cgtop` 和内核日志检查内存压力。 |
+| `backup` / `backup_sync` | 每日加密快照或异地备份同步单元处于 `failed` 状态。用 `journalctl -u orbipin-backup.service -u orbipin-backup-sync.service` 检查磁盘空间、对象存储连通性与凭据。 |
 | systemd 单元名 | 对应服务未运行或无法查询。用 `systemctl status` 查看启动失败原因。 |
 
 ## 安装与通知

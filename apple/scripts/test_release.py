@@ -1,5 +1,8 @@
 """Exercise release safeguards without an Apple account or signing identity."""
 
+from contextlib import redirect_stdout
+from datetime import datetime, timedelta, timezone
+from io import StringIO
 import plistlib
 import tempfile
 from pathlib import Path
@@ -16,7 +19,7 @@ class AppStore:
         self.mutations = []
         self.queries = {}
 
-    def __call__(self, method, path, filters=None, data=None):
+    def __call__(self, method, path, filters=None, data=None, *, optional=False):
         if method == "GET":
             self.queries[path] = filters
             return {
@@ -33,11 +36,11 @@ class AppStore:
 class ReleaseTests(unittest.TestCase):
     def test_rejects_untrusted_runs_and_automatic_review_before_reading_secrets(self):
         for destination, override in [
-            ("internal", {"GITHUB_EVENT_NAME": "pull_request"}),
-            ("internal", {"GITHUB_REPOSITORY": "fork/orbipin"}),
-            ("internal", {"GITHUB_REF": "refs/heads/dev"}),
-            ("internal", {"GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_REF": "refs/heads/dev"}),
-            ("testflight", {}), ("appstore", {}),
+            ("testflight", {"GITHUB_EVENT_NAME": "pull_request"}),
+            ("testflight", {"GITHUB_REPOSITORY": "fork/orbipin"}),
+            ("testflight", {"GITHUB_REF": "refs/heads/dev"}),
+            ("testflight", {"GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_REF": "refs/heads/dev"}),
+            ("internal", {}), ("beta", {}), ("appstore", {}),
         ]:
             with self.subTest(override, destination=destination), patch.dict("os.environ", PUSH | override, clear=True):
                 with self.assertRaisesRegex(SystemExit, "manual dispatch"):
@@ -49,15 +52,30 @@ class ReleaseTests(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 release.validate(version, build)
 
-    def test_dispatch_forwards_the_explicit_distribution_choice(self):
+    def test_dispatch_forwards_the_explicit_distribution_choice_through_deliver(self):
         env = {"GITHUB_ACTIONS": "true", "GITHUB_REF": "refs/heads/main",
                "GITHUB_REPOSITORY": "oines/orbipin",
                "GITHUB_EVENT_NAME": "workflow_dispatch", "VERSION": "1.0", "BUILD": "2",
                "ASC_KEY_ID": "A" * 10, "ASC_ISSUER_ID": "B" * 36, "ASC_KEY_P8_BASE64": "YQ=="}
         for destination, expected in [("internal", True), ("testflight", False)]:
-            with patch.dict("os.environ", env, clear=True), patch.object(release, "upload") as upload:
+            with patch.dict("os.environ", env, clear=True), patch.object(release, "apple_api") as api, \
+                    patch.object(release, "deliver") as deliver, patch.object(release, "upload") as upload:
                 release.main(destination)
+                self.assertEqual(deliver.call_args.args[:3], (api.return_value, "1.0", "2"))
+                self.assertEqual(deliver.call_args.kwargs, {"internal_only": expected, "rerun": False})
+                deliver.call_args.args[3]()
                 self.assertIs(upload.call_args.kwargs["internal_only"], expected)
+
+    def test_dispatch_upload_defaults_version_to_project_yml_when_omitted(self):
+        env = {"GITHUB_ACTIONS": "true", "GITHUB_REF": "refs/heads/main",
+               "GITHUB_REPOSITORY": "oines/orbipin",
+               "GITHUB_EVENT_NAME": "workflow_dispatch", "VERSION": "", "BUILD": "19.1",
+               "ASC_KEY_ID": "A" * 10, "ASC_ISSUER_ID": "B" * 36, "ASC_KEY_P8_BASE64": "YQ=="}
+        with patch.dict("os.environ", env, clear=True), patch.object(release, "apple_api"), \
+                patch.object(Path, "read_text", return_value='  MARKETING_VERSION: "1.2"\n'), \
+                patch.object(release, "deliver") as deliver:
+            release.main("testflight")
+        self.assertEqual(deliver.call_args.args[1:3], ("1.2", "19.1"))
 
     def test_both_upload_modes_keep_manual_signing_and_explicit_build_number(self):
         profiles = {release.APP: "main", release.WIDGET: "widget"}
@@ -107,11 +125,11 @@ PUSH = {"GITHUB_ACTIONS": "true", "GITHUB_REF": "refs/heads/main", "GITHUB_REPOS
         "ASC_KEY_ID": "A" * 10, "ASC_ISSUER_ID": "B" * 36, "ASC_KEY_P8_BASE64": "YQ=="}
 
 
-def build(state="VALID", audience="INTERNAL_ONLY", expired=False):
+def build(state="VALID", audience="APP_STORE_ELIGIBLE", expired=False):
     return [{"id": "ios", "attributes": {"processingState": state, "buildAudienceType": audience, "expired": expired}}]
 
 
-class InternalReleaseTests(unittest.TestCase):
+class DeliveryTests(unittest.TestCase):
     apps = [{"id": "app"}]
     groups = [{"id": "group", "attributes": {"name": "OrbiPin Internal", "isInternalGroup": True}}]
 
@@ -120,17 +138,17 @@ class InternalReleaseTests(unittest.TestCase):
             with patch.object(Path, "read_text", return_value=project), self.assertRaises(SystemExit):
                 release.project_version()
 
-    def test_push_uses_project_version_run_number_and_waits_for_internal_group(self):
+    def test_push_uploads_app_store_eligible_build_and_waits_for_internal_group(self):
         api = Mock(side_effect=[self.apps, self.groups, [], [], build("PROCESSING", audience=None), build(),
                                 [{"id": "unrelated"}], build(), [{"id": "ios"}]])
         env = PUSH | {"VERSION": "8.8", "BUILD": "199"}
         with patch.dict("os.environ", env, clear=True), patch.object(release, "apple_api", return_value=api), \
                 patch.object(Path, "read_text", return_value='  MARKETING_VERSION: "1.1" # iOS'), \
                 patch.object(release, "upload") as upload, patch("release.time.sleep"):
-            release.main("internal")
+            release.main("testflight")
         upload.assert_called_once()
         self.assertEqual(upload.call_args.args[1:3], ("1.1", "18"))
-        self.assertEqual(upload.call_args.kwargs, {"internal_only": True})
+        self.assertEqual(upload.call_args.kwargs, {"internal_only": False})
         filters = {"app": "app", "version": "18", "preReleaseVersion.version": "1.1",
                    "preReleaseVersion.platform": "IOS"}
         lookup = call("GET", "builds", filters=filters)
@@ -144,36 +162,38 @@ class InternalReleaseTests(unittest.TestCase):
         for groups in [[], external, self.groups * 2]:
             publish = Mock()
             with self.assertRaisesRegex(SystemExit, "Expected one internal group"):
-                release.deliver_internal(Mock(side_effect=[self.apps, groups]), "1.0", "18", publish, rerun=False)
+                release.deliver(Mock(side_effect=[self.apps, groups]), "1.0", "18", publish,
+                                internal_only=False, rerun=False)
             publish.assert_not_called()
 
     def test_retry_verifies_existing_build_without_republishing(self):
         api = Mock(side_effect=[self.apps, self.groups, build(), [{"id": "ios"}]])
         with patch.dict("os.environ", PUSH | {"GITHUB_RUN_ATTEMPT": "2"}, clear=True), \
                 patch.object(release, "apple_api", return_value=api), patch.object(release, "upload") as upload:
-            release.main("internal")
+            release.main("testflight")
         upload.assert_not_called()
         self.assertEqual(api.call_args.kwargs["filters"]["betaGroups"], "group")
 
     def test_cannot_reuse_a_conflicting_invalid_or_expired_build(self):
         publish = Mock()
-        for existing, rerun, message in [
-            (build(), False, "already exists"),
-            (build(audience="APP_STORE_ELIGIBLE"), True, "internal-only"),
-            (build(state="INVALID"), True, "INVALID"),
-            (build(state="FAILED"), True, "FAILED"),
-            (build(expired=True), True, "expired"),
+        for existing, internal_only, rerun, message in [
+            (build(), False, False, "already exists"),
+            (build(audience="INTERNAL_ONLY"), False, True, "expected APP_STORE_ELIGIBLE"),
+            (build(audience="APP_STORE_ELIGIBLE"), True, True, "expected INTERNAL_ONLY"),
+            (build(state="INVALID"), False, True, "INVALID"),
+            (build(state="FAILED"), False, True, "FAILED"),
+            (build(expired=True), False, True, "expired"),
         ]:
             api = Mock(side_effect=[self.apps, self.groups, existing])
             with self.subTest(message), self.assertRaisesRegex(SystemExit, message):
-                release.deliver_internal(api, "1.0", "18", publish, rerun=rerun)
+                release.deliver(api, "1.0", "18", publish, internal_only=internal_only, rerun=rerun)
         publish.assert_not_called()
 
     def test_valid_build_without_internal_group_times_out(self):
         api = Mock(side_effect=[self.apps, self.groups, [], build(), []])
         with patch("release.time.monotonic", side_effect=[0, 1, 1900]), patch("release.time.sleep"), \
                 self.assertRaisesRegex(SystemExit, "Timed out.*OrbiPin Internal"):
-            release.deliver_internal(api, "1.0", "18", Mock(), rerun=False)
+            release.deliver(api, "1.0", "18", Mock(), internal_only=False, rerun=False)
 
     def test_expired_jwt_and_transient_read_errors_are_retried(self):
         def response(status):
@@ -184,13 +204,15 @@ class InternalReleaseTests(unittest.TestCase):
             request = release.apple_api("key", "issuer", Path("fake"))
             client = connection.return_value
             client.getresponse.side_effect = [response(401), TimeoutError(), response(200),
-                                              response(429), response(503), response(200), response(503)]
+                                              response(429), response(503), response(200),
+                                              response(404), response(503)]
             self.assertEqual(request("GET", "apps"), [])
             self.assertEqual(request("GET", "builds"), [])
+            self.assertIsNone(request("GET", "builds/ios/betaAppReviewSubmission", optional=True))
             self.assertEqual(mint.call_count, 2)
             with self.assertRaisesRegex(SystemExit, "503"):
                 request("POST", "reviewSubmissions")
-            self.assertEqual(client.request.call_count, 7)
+            self.assertEqual(client.request.call_count, 8)
 
     def test_xcode_errors_reveal_only_a_known_category(self):
         with patch.dict("os.environ", {"IOS_DISTRIBUTION_PASSWORD": "hidden"}), \
@@ -200,6 +222,111 @@ class InternalReleaseTests(unittest.TestCase):
         self.assertIn("provisioning profiles", str(failure.exception))
         self.assertNotIn("hidden", str(failure.exception))
         self.assertNotIn("IOS_DISTRIBUTION_PASSWORD", run.call_args.kwargs["env"])
+
+
+class BetaPromotionTests(unittest.TestCase):
+    apps = [{"id": "app"}]
+    groups = [
+        {"id": "int", "attributes": {"name": "OrbiPin Internal", "isInternalGroup": True}},
+        {"id": "ext", "attributes": {"name": "Public Beta", "isInternalGroup": False}},
+    ]
+    builds = [{"id": "tested"}]
+
+    def test_promotes_tested_build_sets_notes_and_submits_beta_review(self):
+        api = Mock(side_effect=[
+            self.apps, self.groups, self.builds,
+            [{"id": "loc-en", "attributes": {"locale": "en-US"}}],
+            None, None, [], None, None, None,
+        ])
+        release.promote_beta(api, "1.0", "19", "Public Beta",
+                             {"en-US": "Try timers", "zh-Hans": "试用专注计时"})
+        filters = {
+            "app": "app", "version": "19", "processingState": "VALID", "expired": "false",
+            "buildAudienceType": "APP_STORE_ELIGIBLE",
+            "preReleaseVersion.version": "1.0", "preReleaseVersion.platform": "IOS",
+        }
+        self.assertEqual(api.call_args_list, [
+            call("GET", "apps", filters={"bundleId": "com.orbipin.app"}),
+            call("GET", "betaGroups", filters={"app": "app"}),
+            call("GET", "builds", filters=filters),
+            call("GET", "builds/tested/betaBuildLocalizations"),
+            call("PATCH", "betaBuildLocalizations/loc-en", data={
+                "type": "betaBuildLocalizations", "id": "loc-en",
+                "attributes": {"whatsNew": "Try timers"},
+            }),
+            call("POST", "betaBuildLocalizations", data={
+                "type": "betaBuildLocalizations",
+                "attributes": {"locale": "zh-Hans", "whatsNew": "试用专注计时"},
+                "relationships": {"build": {"data": {"type": "builds", "id": "tested"}}},
+            }),
+            call("GET", "builds", filters=filters | {"betaGroups": "ext"}),
+            call("POST", "betaGroups/ext/relationships/builds", data=[{"type": "builds", "id": "tested"}]),
+            call("GET", "builds/tested/betaAppReviewSubmission", optional=True),
+            call("POST", "betaAppReviewSubmissions", data={
+                "type": "betaAppReviewSubmissions",
+                "relationships": {"build": {"data": {"type": "builds", "id": "tested"}}},
+            }),
+        ])
+
+    def test_skips_duplicate_assignment_and_existing_review(self):
+        api = Mock(side_effect=[
+            self.apps, self.groups, self.builds, self.builds,
+            {"id": "sub", "attributes": {"betaReviewState": "APPROVED"}},
+        ])
+        release.promote_beta(api, "1.0", "19", "Public Beta")
+        self.assertEqual([c.args[0] for c in api.call_args_list], ["GET", "GET", "GET", "GET", "GET"])
+
+    def test_rejects_internal_group_or_rejected_beta_review(self):
+        api = Mock(side_effect=[self.apps, self.groups])
+        with self.assertRaisesRegex(SystemExit, "external group"):
+            release.promote_beta(api, "1.0", "19", "OrbiPin Internal")
+
+        api = Mock(side_effect=[
+            self.apps, self.groups, self.builds, self.builds,
+            {"id": "sub", "attributes": {"betaReviewState": "REJECTED"}},
+        ])
+        with self.assertRaisesRegex(SystemExit, "rejected"):
+            release.promote_beta(api, "1.0", "19", "Public Beta")
+
+    def test_dispatch_beta_requires_explicit_version_and_forwards_group_and_notes(self):
+        env = {"GITHUB_ACTIONS": "true", "GITHUB_REF": "refs/heads/main",
+               "GITHUB_REPOSITORY": "oines/orbipin",
+               "GITHUB_EVENT_NAME": "workflow_dispatch", "VERSION": "1.0", "BUILD": "19",
+               "BETA_GROUP": "Early Testers", "WHATS_NEW_EN": "Hello", "WHATS_NEW_ZH": "你好",
+               "ASC_KEY_ID": "A" * 10, "ASC_ISSUER_ID": "B" * 36, "ASC_KEY_P8_BASE64": "YQ=="}
+        with patch.dict("os.environ", env, clear=True), patch.object(release, "apple_api") as api, \
+                patch.object(release, "promote_beta") as promote:
+            release.main("beta")
+            promote.assert_called_once_with(
+                api.return_value, "1.0", "19", "Early Testers", {"en-US": "Hello", "zh-Hans": "你好"}
+            )
+        with patch.dict("os.environ", env | {"VERSION": ""}, clear=True), \
+                self.assertRaisesRegex(SystemExit, "VERSION"):
+            release.main("beta")
+
+
+class SigningExpiryTests(unittest.TestCase):
+    def test_check_expiry_warns_near_expiry_and_rejects_expired(self):
+        now = datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc)
+        out = StringIO()
+        with redirect_stdout(out):
+            release.check_expiry("Profile", now + timedelta(days=60), now=now)
+        self.assertEqual(out.getvalue(), "")
+
+        out = StringIO()
+        with redirect_stdout(out):
+            release.check_expiry("Profile", (now + timedelta(days=10)).replace(tzinfo=None), now=now)
+        self.assertIn("::warning::Profile expires in 10 days (2026-12-31)", out.getvalue())
+
+        with self.assertRaisesRegex(SystemExit, "expired on 2026-12-20"):
+            release.check_expiry("Profile", now - timedelta(days=1), now=now)
+
+    def test_check_certificate_expiry_parses_openssl_enddate(self):
+        now = datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc)
+        out = StringIO()
+        with patch.object(release, "run", return_value=b"notAfter=Jan  5 12:00:00 2027 GMT"), redirect_stdout(out):
+            release.check_certificate_expiry(b"PEM", now=now)
+        self.assertIn("::warning::Apple Distribution certificate expires in 15 days (2027-01-05)", out.getvalue())
 
 
 if __name__ == "__main__":

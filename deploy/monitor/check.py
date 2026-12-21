@@ -14,8 +14,9 @@ import urllib.request
 PUBLIC = "https://orbipin.oines.dev/api/v1/health"
 LOCAL = "http://127.0.0.1:8787/readyz"
 UNITS = ("orbipin", "orbipin-sandbox", "postgresql@17-main", "caddy")
+OPTIONAL_FAILED_UNITS = (("orbipin-backup", "backup"), ("orbipin-backup-sync", "backup_sync"))
 READY_CODES = {"scheduler", "database", "sandbox", "queue"}
-CODES = READY_CODES | set(UNITS) | {"https", "readiness", "disk", "memory"}
+CODES = READY_CODES | set(UNITS) | {code for _, code in OPTIONAL_FAILED_UNITS} | {"https", "readiness", "disk", "memory"}
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -57,6 +58,14 @@ def collect():
                            check=True, timeout=3, stderr=subprocess.DEVNULL)
         except (OSError, subprocess.SubprocessError):
             failed.add(unit)
+    for unit, code in OPTIONAL_FAILED_UNITS:
+        try:
+            result = subprocess.run(["systemctl", "is-failed", "--quiet", unit],
+                                    timeout=3, stderr=subprocess.DEVNULL)
+            if result.returncode == 0:
+                failed.add(code)
+        except (OSError, subprocess.SubprocessError):
+            pass
     for path in ("/", "/var/lib/postgresql"):
         try:
             total, _, free = shutil.disk_usage(path)
