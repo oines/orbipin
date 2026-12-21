@@ -78,8 +78,9 @@ def switch(folder):
     tmp.unlink(missing_ok=True)
     tmp.symlink_to(folder)
     tmp.replace(CURRENT)
-    systemctl("restart", "orbipin-sandbox.service")
-    systemctl("restart", "orbipin.service")
+    # Submit both jobs together. The API's After=orbipin-sandbox.service
+    # stops the scheduler first and starts the new sandbox before the API.
+    systemctl("restart", "orbipin.service", "orbipin-sandbox.service")
     deadline = time.monotonic() + 30
     while time.monotonic() < deadline:
         time.sleep(1)

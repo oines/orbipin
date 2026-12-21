@@ -12,7 +12,10 @@ import (
 	"github.com/orbipin/orbipin/server/internal/sandbox"
 )
 
-const deliveryWorkers = 4
+const (
+	deliveryWorkers = 4
+	jobDrainTimeout = 10 * time.Second
+)
 
 // Queues live in Postgres. Local notifications are only hints: the next
 // deadline scan also handles restarts, dropped notifications and retries.
@@ -51,7 +54,7 @@ func (h *Hosted) runScheduler(ctx context.Context) {
 // A worker owns its slot from the first database check through settlement.
 // Once PostgreSQL has reserved a program, another slot can safely look for
 // other idle programs in the same workspace.
-func (h *Hosted) runScheduledJob(ctx context.Context, id string, claimed func()) {
+func (h *Hosted) runScheduledJob(ctx context.Context, id string, claimed func() context.Context) {
 	svc := h.ephemeral(id).svc
 	if err := svc.EnqueueDue(ctx); err != nil {
 		if errors.Is(err, sql.ErrNoRows) || ctx.Err() != nil {
@@ -69,7 +72,7 @@ func (h *Hosted) runScheduledJob(ctx context.Context, id string, claimed func())
 	if job == nil {
 		return
 	}
-	claimed()
+	ctx = claimed()
 	if err := svc.ExecuteJob(ctx, *job); err != nil {
 		if !errors.Is(err, sql.ErrNoRows) && ctx.Err() == nil {
 			log.Print("job execution failed")
@@ -81,12 +84,21 @@ func (h *Hosted) runScheduledJob(ctx context.Context, id string, claimed func())
 
 func (h *Hosted) dispatchSchedules(ctx context.Context,
 	due func(context.Context, int64) ([]string, error),
-	run func(context.Context, string, func()),
+	run func(context.Context, string, func() context.Context),
 ) {
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
 	var wg sync.WaitGroup
-	defer wg.Wait()
+	// Stop scanning and claiming immediately. Leased jobs may finish within
+	// the service stop budget while the sandbox is still available. Account
+	// deletion continues to cancel individual workers throughout the drain.
+	executions, stopExecutions := context.WithCancel(context.WithoutCancel(ctx))
+	defer func() {
+		timer := time.AfterFunc(jobDrainTimeout, stopExecutions)
+		wg.Wait()
+		timer.Stop()
+		stopExecutions()
+	}()
 
 	// Only this loop touches the queue. Coalesce hints during a claim, but
 	// don't lose a new request arriving just as an empty claim returns.
@@ -129,7 +141,7 @@ func (h *Hosted) dispatchSchedules(ctx context.Context,
 	occupied := 0
 	scan()
 	for ctx.Err() == nil {
-		for len(queue) > 0 && occupied < sandbox.ExecutionSlots {
+		for len(queue) > 0 && occupied < sandbox.ExecutionSlots && ctx.Err() == nil {
 			id := queue[0]
 			queue = queue[1:]
 			delete(pending, id)
@@ -137,10 +149,20 @@ func (h *Hosted) dispatchSchedules(ctx context.Context,
 			occupied++
 			wg.Go(func() {
 				last := empty
-				h.runs.background(ctx, id, func(jobCtx context.Context) {
-					run(jobCtx, id, func() {
+				h.runs.background(executions, id, func(jobCtx context.Context) {
+					// Until the lease commits, also honor scheduler shutdown.
+					claimCtx, cancel := context.WithCancel(jobCtx)
+					defer cancel()
+					stop := context.AfterFunc(ctx, cancel)
+					defer stop()
+					if ctx.Err() != nil {
+						return
+					}
+					run(claimCtx, id, func() context.Context {
+						stop()
 						updates <- progress{id, claimed}
 						last = finished
+						return jobCtx
 					})
 				})
 				updates <- progress{id, last}

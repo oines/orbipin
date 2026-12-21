@@ -17,7 +17,7 @@ cp deploy/sandbox/config.json "$release/config.json"
 
 `rootfs/` 里只放 `runner`。服务通过 `/opt/orbipin/current` 指向当前版本。首次部署在服务器上以 root 运行 `deploy/sandbox/install.sh`。如果 [systemd 单元](orbipin-sandbox.service)有更新，也需由管理员单独安装，常规二进制发布不会更新它。API 的 systemd 单元使用 `SupplementaryGroups=orbipin-sandbox` 访问 `/run/orbipin-sandbox/runner.sock`。
 
-手动切换版本时，先重启 `orbipin-sandbox.service`，再重启 API。以下命令通过两个连续任务检查宿主回调，只验证基本连通和执行流程。
+手动切换版本时，执行 `systemctl restart orbipin.service orbipin-sandbox.service`。同时提交两个重启任务，systemd 才能按依赖关系先让旧 API 完成正在运行的脚本，再重启沙箱和 API。以下命令通过两个连续任务检查宿主回调，只验证基本连通和执行流程。
 
 ```sh
 systemd-run --quiet --wait --collect --pipe -p User=orbipin \

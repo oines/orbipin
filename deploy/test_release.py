@@ -4,6 +4,35 @@ import release
 
 
 class ReleaseReadinessTest(unittest.TestCase):
+    def test_switch_keeps_the_old_sandbox_alive_until_the_api_stops(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+
+        service = Path(__file__).with_name("orbipin.service").read_text()
+        after = [unit for line in service.splitlines() if line.startswith("After=")
+                 for unit in line.removeprefix("After=").split()]
+        self.assertIn("orbipin-sandbox.service", after)
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            target = root / "new-release"
+            target.mkdir()
+            current = root / "current"
+            current.symlink_to(root / "previous")
+            with (
+                patch.object(release, "BASE", root),
+                patch.object(release, "CURRENT", current),
+                patch.object(release, "systemctl") as systemctl,
+                patch.object(release.time, "sleep"),
+                patch.object(release.urllib.request, "urlopen") as request,
+            ):
+                response = request.return_value.__enter__.return_value
+                response.status = 200
+                response.read.return_value = b'{"ok":true}'
+                release.switch(target)
+                systemctl.assert_called_once_with("restart", "orbipin.service", "orbipin-sandbox.service")
+                self.assertEqual(current.resolve(), target.resolve())
+
     def test_ready_accepts_healthy_and_queue_only_backlog(self):
         self.assertTrue(release.ready(200, b'{"ok":true,"failed":[]}'))
         self.assertTrue(release.ready(503, b'{"ok":false,"failed":["queue"]}'))

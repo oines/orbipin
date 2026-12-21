@@ -29,8 +29,8 @@ func TestHostedSchedulerRotationAndShutdown(t *testing.T) {
 		due := func(context.Context, int64) ([]string, error) {
 			return []string{"a", "a", "b", "c", "d", "e"}, nil
 		}
-		run := func(ctx context.Context, id string, claimed func()) {
-			claimed()
+		run := func(ctx context.Context, id string, claimed func() context.Context) {
+			ctx = claimed()
 			started <- id
 			select {
 			case <-ctx.Done():
@@ -72,7 +72,12 @@ func TestHostedSchedulerRotationAndShutdown(t *testing.T) {
 		if len(started) != 1 {
 			t.Fatal("free slot was not refilled exactly once")
 		}
+		<-started
 		cancel()
+		time.Sleep(9 * time.Second)
+		expect(started)
+		expect(stopped)
+		time.Sleep(time.Second)
 		synctest.Wait()
 		select {
 		case <-done:
@@ -81,6 +86,77 @@ func TestHostedSchedulerRotationAndShutdown(t *testing.T) {
 		}
 		if len(stopped) != sandbox.ExecutionSlots || len(h.runs.cancels) != 0 {
 			t.Fatalf("shutdown left active work, stopped=%d", len(stopped))
+		}
+	})
+}
+
+func TestHostedSchedulerDrain(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := &Hosted{runs: newWorkspaceRuns(), wakeSched: make(chan string, 16)}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		done := make(chan struct{})
+		finish := make(chan struct{})
+		completed := make(chan string, 4)
+		stopped := make(chan string, 4)
+		go func() {
+			defer close(done)
+			h.dispatchSchedules(ctx, func(context.Context, int64) ([]string, error) {
+				return []string{"a", "b", "c", "d", "waiting"}, nil
+			}, func(_ context.Context, id string, claimed func() context.Context) {
+				jobCtx := claimed()
+				select {
+				case <-jobCtx.Done():
+					stopped <- id
+				case <-finish:
+					completed <- id
+				}
+			})
+		}()
+		synctest.Wait()
+		cancel()
+		synctest.Wait()
+		h.notifySched("late")
+		h.runs.cancel("b")
+		synctest.Wait()
+		if len(stopped) != 1 || <-stopped != "b" {
+			t.Fatal("account deletion should cancel only its own job during drain")
+		}
+		time.Sleep(2 * time.Second)
+		close(finish)
+		synctest.Wait()
+		select {
+		case <-done:
+		default:
+			t.Fatal("shutdown waited past the last completed job")
+		}
+		if len(stopped) != 0 || len(completed) != 3 || len(h.runs.cancels) != 0 {
+			t.Fatalf("unexpected drain: stopped=%d, completed=%d", len(stopped), len(completed))
+		}
+	})
+}
+
+func TestHostedSchedulerStopDuringClaim(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := &Hosted{runs: newWorkspaceRuns()}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			h.dispatchSchedules(ctx, func(context.Context, int64) ([]string, error) {
+				return []string{"a"}, nil
+			}, func(claimCtx context.Context, id string, claimed func() context.Context) {
+				<-claimCtx.Done()
+			})
+		}()
+		synctest.Wait()
+		cancel()
+		synctest.Wait()
+		select {
+		case <-done:
+		default:
+			t.Fatal("shutdown granted a grace period before a lease was obtained")
 		}
 	})
 }
@@ -94,7 +170,7 @@ func TestHostedSchedulerWakeDuringEmptyClaim(t *testing.T) {
 		calls := 0
 		go h.dispatchSchedules(ctx, func(context.Context, int64) ([]string, error) {
 			return []string{"a"}, nil
-		}, func(ctx context.Context, id string, claimed func()) {
+		}, func(ctx context.Context, id string, claimed func() context.Context) {
 			calls++
 			if calls == 1 {
 				select {
