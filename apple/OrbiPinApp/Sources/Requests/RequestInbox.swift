@@ -179,7 +179,8 @@ final class RequestInbox: ObservableObject {
                 return
             }
             let receipt = await submission.run(claimID: claimID) { type, fields in
-                guard self.valid(deviceID, generation), self.opened == item, item.deadline > .now,
+                // Once claimed, the receipt deadline supersedes the review deadline.
+                guard self.valid(deviceID, generation), self.opened == item, claimed.deadline > .now,
                       UIApplication.shared.applicationState == .active else { throw CancellationError() }
                 return try await operations.execute(type: type, params: fields)
             }

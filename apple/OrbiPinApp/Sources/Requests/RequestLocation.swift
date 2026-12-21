@@ -96,11 +96,20 @@ struct RequestLocationMap: View {
         Group {
             if let point = location.fix {
                 let region = MKCoordinateRegion(center: point.coordinate, latitudinalMeters: 425, longitudinalMeters: 425)
-                Map(initialPosition: .userLocation(fallback: .region(region)),
-                    interactionModes: [.pan, .zoom]) {
-                    UserAnnotation()
+                // Pin the exact sample submitted by the sheet. A live user
+                // annotation could move independently while reviewing it.
+                Map(initialPosition: .region(region), interactionModes: [.pan, .zoom]) {
+                    MapCircle(center: point.coordinate, radius: point.horizontalAccuracy)
+                        .foregroundStyle(Color.blue.opacity(0.14))
+                        .stroke(Color.blue.opacity(0.4), lineWidth: 1)
+                    Annotation(requestText("location.get"), coordinate: point.coordinate) {
+                        Circle().fill(Color.blue)
+                            .frame(width: 17, height: 17)
+                            .overlay(Circle().stroke(.white, lineWidth: 3))
+                            .shadow(color: .black.opacity(0.2), radius: 2, y: 1)
+                    }
+                    .annotationTitles(.hidden)
                 }
-                .mapControls { MapUserLocationButton() }
                 .id(point.timestamp)
             } else if let issue = location.issue {
                 VStack(spacing: 12) {
