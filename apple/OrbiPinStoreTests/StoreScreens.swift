@@ -5,23 +5,22 @@ import XCTest
 final class StoreScreens: XCTestCase {
     @MainActor
     func testEnglish() throws {
-        try record(language: "en", locale: "en_US", widget: "Home Screen widget",
-                   island: "Dynamic Island", expanded: "Expanded")
+        try record(language: "en", locale: "en_US")
     }
 
     @MainActor
     func testChinese() throws {
-        try record(language: "zh-Hans", locale: "zh_CN", widget: "桌面小组件",
-                   island: "灵动岛", expanded: "展开")
+        try record(language: "zh-Hans", locale: "zh_CN")
     }
 
     @MainActor
-    private func record(language: String, locale: String, widget: String, island: String, expanded: String) throws {
+    private func record(language: String, locale: String) throws {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(\(language))", "-AppleLocale", locale]
         app.launch()
         defer { app.terminate() }
+        let zh = language == "zh-Hans"
         func element(_ name: String) -> XCUIElement {
             app.descendants(matching: .any).matching(identifier: name).firstMatch
         }
@@ -37,19 +36,45 @@ final class StoreScreens: XCTestCase {
             add(attachment)
         }
         tap("welcome.examples")
-        for id in ["focus", "counter", "checklist"] {
-            XCTAssertTrue(element("example.\(id)").waitForExistence(timeout: 6))
-        }
+        XCTAssertTrue(element("example.focus.start").waitForExistence(timeout: 8))
+        XCTAssertEqual(element("example.focus.start").label, zh ? "开始" : "Start")
+        XCTAssertFalse(element("example.install.focus").exists)
         capture("01-examples")
-        tap("example.focus")
-        let display = element("preview.display")
-        XCTAssertTrue(display.waitForExistence(timeout: 6))
-        // Verify the selected language on a real control, not just the locale setting.
-        XCTAssertTrue(display.label == widget || display.value as? String == widget || element(widget).exists || element(language == "en" ? "Medium" : "中号").exists)
-        display.tap()
-        tap(island)
-        tap(expanded)
-        XCTAssertTrue(element(expanded).isSelected)
-        capture("02-island")
+
+        tap("example.focus.start")
+        tap("example.focus.pause")
+        tap("example.focus.resume")
+        tap("example.focus.reset")
+        XCTAssertTrue(element("example.focus.start").waitForExistence(timeout: 5))
+
+        tap("example.counter.add")
+        XCTAssertTrue(app.staticTexts["1"].waitForExistence(timeout: 5))
+        tap("example.counter.subtract")
+        XCTAssertTrue(app.staticTexts["0"].waitForExistence(timeout: 5))
+
+        let keys = element("example.checklist.toggle.keys")
+        if !keys.isHittable { app.swipeUp() }
+        XCTAssertTrue(keys.waitForExistence(timeout: 5))
+        XCTAssertEqual(keys.value as? String, "0")
+        keys.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        let checked = expectation(for: NSPredicate(format: "value == %@", "1"), evaluatedWith: keys)
+        wait(for: [checked], timeout: 5)
+
+        if !element("example.word.flip").isHittable { app.swipeUp() }
+        tap("example.word.flip")
+        XCTAssertTrue(app.staticTexts[zh ? "微风" : "a light wind"].waitForExistence(timeout: 5))
+        tap("example.word.next")
+        XCTAssertTrue(app.staticTexts["glimpse"].waitForExistence(timeout: 5))
+
+        tap("example.word")
+        tap("preview.display")
+        XCTAssertFalse(element(zh ? "灵动岛" : "Dynamic Island").exists)
+        XCTAssertFalse(element(zh ? "实时活动" : "Live Activity").exists)
+        tap(zh ? "App 内详情" : "In-App Details")
+        XCTAssertTrue(app.staticTexts[zh ? "今日词表" : "Today’s words"].waitForExistence(timeout: 5))
+        let dark = zh ? "深色" : "Dark"
+        tap(dark)
+        XCTAssertTrue(element(dark).isSelected)
+        capture("02-preview")
     }
 }

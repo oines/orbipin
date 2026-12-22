@@ -5,6 +5,8 @@ struct WidgetMenu: View {
     let card: Card
     let session: DeviceSession
     @State private var sheet: Sheet?
+    @State private var confirmingDelete = false
+    @State private var deleting = false
     private enum Sheet: String, Identifiable {
         case preview, install, edit
         var id: String { rawValue }
@@ -27,12 +29,19 @@ struct WidgetMenu: View {
             NavigationLink(value: LibraryRoute.manage(card.id)) {
                 Label("widgets.manage", systemImage: "slider.horizontal.3")
             }
+            Divider()
+            Button(role:.destructive) { confirmingDelete = true } label: {
+                Label(previewText("delete"),systemImage:"trash")
+            }
+            .accessibilityIdentifier("widget.delete." + card.id)
         } label: {
             Image(systemName: "ellipsis").font(.body.weight(.semibold)).frame(minWidth: 44, minHeight: 44)
         }
         .menuStyle(.borderlessButton)
         .accessibilityLabel(Text("widgets.actions \(card.title)"))
         .accessibilityIdentifier("widget.actions." + card.id)
+        .disabled(deleting)
+        .modifier(WidgetDeletion(card:card,session:session,confirming:$confirmingDelete,deleting:$deleting))
         .sheet(item: $sheet) { sheet in
             switch sheet {
             case .preview:
@@ -43,6 +52,36 @@ struct WidgetMenu: View {
                 AgentPromptSheet(prompt: card.editPrompt, editing: true)
             }
         }
+    }
+}
+
+/// Always remove the selected widget, never its producing automation.
+struct WidgetDeletion: ViewModifier {
+    let card: Card
+    let session: DeviceSession
+    @Binding var confirming: Bool
+    @Binding var deleting: Bool
+    @State private var failure: String?
+
+    func body(content: Content) -> some View {
+        content
+            .confirmationDialog(previewText("delete.title"),isPresented:$confirming,titleVisibility:.visible) {
+                Button(previewText("delete"),role:.destructive) {
+                    guard !deleting else { return }
+                    deleting = true
+                    Task { @MainActor in
+                        defer { deleting = false }
+                        do { try await session.removeCard(id:card.id) }
+                        catch is CancellationError { return }
+                        catch { failure = ManagementMessage.text(error) }
+                    }
+                }
+                Button("common.cancel",role:.cancel) {}
+            } message: {
+                Text(verbatim:card.title + "\n" + (card.primary.programId != nil ? previewText("delete.output") :
+                    card.linkedAutomationID != nil ? previewText("delete.linked") : previewText("delete.note")))
+            }
+            .managementError($failure)
     }
 }
 

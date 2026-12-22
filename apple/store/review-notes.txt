@@ -1,14 +1,14 @@
 OrbiPin makes personal widgets and cloud automations. No external Agent, third-party data source or purchase is needed to try the four included examples.
 
-1. On the welcome screen, tap Explore Examples. Try Reveal, Hide and Next in Word Cards offline. This demo keeps progress only while open. The other examples offer layout previews.
+1. On the welcome screen, tap Explore Examples. Try all four widgets offline without signing in. In Word Cards, try Reveal, Hide and Next. In Counter, tap +1 and −1, then Reset. Toggle Keys in Before You Leave. In Focus Timer, tap Start for a 25-minute session, then Pause, Resume and Reset. This visual countdown does not ring or start a Live Activity. Trial progress is temporary.
 
-2. Use Sign in with Apple to install examples and sync your library. There is no separate app password. You can decline notifications. On the OrbiPin home page, tap + → Example Widgets, then Add under Word Cards. Open it to see the full word list. On the home page, use its ellipsis menu for Style Preview or Manage Widget. Once installed, word cards work offline and keep progress separately on each device.
+2. Go online and use Sign in with Apple. There is no separate app password. You can decline notifications. On the OrbiPin home page, tap + → Example Widgets. Choose Add for Word Cards or Open if already installed. Check the full word list. On the home page, use its ellipsis menu for Style Preview or Manage Widget.
 
-3. Add OrbiPin from the Home Screen widget gallery. Edit the widget, choose Word Cards and tap Reveal or Next. Widget updates are scheduled by the system.
+3. Add OrbiPin from the Home Screen widget gallery. Edit the widget, choose Word Cards and tap Reveal or Next. Try again offline. The app and widget share progress on this device. Each device keeps its own progress. The system schedules widget updates.
 
-4. Online, return to + → Example Widgets. Add Counter and tap +1, then Reset. Add Before you go and toggle a checklist item. Under Focus timer, tap Start 25 min. Check the countdown on a compatible iPhone with Live Activities enabled, then tap End. This example does not schedule an audible alarm.
+4. Repeat step 2 to add any other example. All four run on the device. Adding an example saves its definition to the account without creating or linking an automation. Upgrading does not replace older automations or their data.
 
-5. From home, open Automations → Counter. Inspect its triggers and Run history. Toggle Enable Automation. Delete Automation removes its published content and stops its notifications. Separately linked standalone widgets are kept.
+5. Automations is separate and may be empty. If you have a cloud automation, select it to inspect its triggers, Run history and Enable Automation setting. Delete Automation removes its published content and stops its notifications. Separately linked standalone widgets are kept.
 
 6. To inspect optional Agent access, choose + → Connect an Agent, enter a name and review the scope. Allow and Create Prompt produces a private link. Do not share it for this test. In Settings → Agents, choose Revoke. Existing content and automations remain. With an Agent already connected, + → Create with an Agent → Copy Prompt provides an editable request to paste in that external chat.
 

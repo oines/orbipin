@@ -37,9 +37,7 @@ struct CardDetail: View {
             #endif
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
-                    NavigationLink(value: LibraryRoute.manage(card.id)) {
-                        Label("widgets.manage", systemImage: "slider.horizontal.3")
-                    }
+                    WidgetMenu(card:card,session:session)
                 }
             }
         } else {
@@ -98,20 +96,11 @@ struct WidgetManagement: View {
                     Section {
                         AgentPromptButton(prompt: card.editPrompt)
                     }
-                    if card.primary.programId == nil && card.canManage {
-                        Section {
-                            Button(previewText("delete"), role: .destructive) {
-                                confirmingDelete = true
-                            }
-                            .confirmationDialog(previewText("delete.title"), isPresented: $confirmingDelete,
-                                                titleVisibility: .visible) {
-                                Button(previewText("delete"), role: .destructive) { deleteCard() }
-                                Button("common.cancel", role: .cancel) {}
-                            } message: {
-                                Text(LocalizedStringKey(card.linkedAutomationID == nil ? "delete.note" : "delete.linked"),
-                                     tableName: "Previews")
-                            }
+                    Section {
+                        Button(role:.destructive) { confirmingDelete = true } label: {
+                            Label(previewText("delete"),systemImage:"trash")
                         }
+                        .modifier(WidgetDeletion(card:card,session:session,confirming:$confirmingDelete,deleting:$deleting))
                     }
                 }
                 .formStyle(.grouped)
@@ -201,15 +190,6 @@ struct WidgetManagement: View {
         }
     }
 
-    private func deleteCard() {
-        guard pending == nil, !deleting else { return }
-        deleting = true
-        Task {
-            defer { deleting = false }
-            do { try await session.removeCard(id: id) }
-            catch { self.errorMessage = ManagementMessage.text(error) }
-        }
-    }
 }
 
 private extension CardLocation {

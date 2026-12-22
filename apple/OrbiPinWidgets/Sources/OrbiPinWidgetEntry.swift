@@ -44,7 +44,8 @@ struct OrbiPinTimelineProvider: AppIntentTimelineProvider {
             let empty = OrbiPinWidgetEntry(date: Date(), surface: nil, status: .signedOut)
             return Timeline(entries: [empty], policy: .after(Date().addingTimeInterval(60)))
         }
-        let next = Date().addingTimeInterval(15 * 60)
+        let regular = Date().addingTimeInterval(15 * 60)
+        let next = min(entry.surface?.view.countdownDeadline ?? regular, regular)
         if let expiry = entry.surface?.expiresAtDate, expiry < next {
             let expired = OrbiPinWidgetEntry(date: expiry, surface: nil, status: .ended)
             return Timeline(entries: [entry, expired], policy: .after(expiry))

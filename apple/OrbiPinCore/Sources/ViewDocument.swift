@@ -1011,6 +1011,20 @@ public struct ViewDocument: Equatable, Hashable, Sendable {
         }
     }
 
+    /// Let the host refresh a finished countdown without running a background loop.
+    public var countdownDeadline: Date? {
+        func deadline(_ node: [String:JSONValue]) -> Date? {
+            if node["type"] == .string("timer"), node["style"] == .string("countdown"),
+               case .string(let text) = node["value"], let date = ServerDate.parse(text), date > Date() { return date }
+            guard case .array(let children) = node["children"] else { return nil }
+            return children.compactMap { child -> Date? in
+                guard case .object(let fields) = child else { return nil }
+                return deadline(fields)
+            }.min()
+        }
+        return root.widget.flatMap(deadline)
+    }
+
     /// Collects unique remote image URLs in reading order (root first, then variants).
     public func imageURLs() -> [String] {
         var ordered: [String] = []

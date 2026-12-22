@@ -55,7 +55,12 @@ struct InteractiveContent: View {
             let result = await Task.detached {
                 WidgetRuntime.rendered(current, detail: showDetail, variant: .widgetMedium)
             }.value
-            if !Task.isCancelled { rendered = result }
+            guard !Task.isCancelled else { return }
+            rendered = result
+            if let deadline = result.view.countdownDeadline {
+                try? await Task.sleep(for:.seconds(min(86400, max(0,deadline.timeIntervalSinceNow)) + 0.1))
+                if !Task.isCancelled { revision += 1 }
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: WidgetRuntime.changed)) { event in
             if event.object as? String == surface.id { revision += 1 }

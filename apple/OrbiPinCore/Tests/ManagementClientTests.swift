@@ -34,7 +34,7 @@ private struct Exchange {
         for (key, value) in query {
             XCTAssertEqual(components.queryItems?.first { $0.name == key }?.value, value)
         }
-        let credential = path == "device/notification-actions" ? "device-proof" : "management-proof"
+        let credential = path == "device/notification-actions" || path.hasPrefix("cards/") ? "device-proof" : "management-proof"
         let authorization = path.hasPrefix("auth/") ? nil : "Bearer " + credential
         XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), authorization)
         XCTAssertEqual(request.value(forHTTPHeaderField: "Accept"), "application/json")
@@ -167,19 +167,30 @@ final class ManagementClientTests: XCTestCase {
         return ManagementClient(baseURL: url, token: "management-proof", session: session)
     }
 
-    func testStarterInstallSendsOnlyTheChosenLanguageAndAcceptsExistingCards() async throws {
-        let api = try client([
-            Exchange("POST", "examples/focus", body: #"{"language":"zh"}"#, status: 202,
-                     response: #"{"programId":"p1","jobId":"j1"}"#),
-            Exchange("POST", "examples/counter", body: #"{"language":"en"}"#,
-                     response: #"{"programId":"p2"}"#)
+    func testRemoveWidgetNeverTargetsTheAutomation() async throws {
+        let (url, session) = try transport([
+            Exchange("DELETE","cards/card_1",query:["scope":"widget"],status:204),
+            Exchange("DELETE","cards/srf_legacy",query:["scope":"widget"],status:204)
         ])
-        let queued = try await api.installStarter(.focus, language: .zh)
-        XCTAssertEqual(queued.programId, "p1")
-        XCTAssertEqual(queued.jobId, "j1")
-        let existing = try await api.installStarter(.counter, language: .en)
-        XCTAssertEqual(existing.programId, "p2")
-        XCTAssertNil(existing.jobId)
+        let http = OrbiPinClient(baseURL:url, token:"device-proof",session:session)
+        try await http.removeCard("card_1")
+        try await http.removeCard("srf_legacy")
+    }
+
+    func testStarterInstallsExactlyOneWidgetWithoutStartingAProgram() async throws {
+        for kind in StarterCard.Kind.allCases {
+            let example = StarterCard(id:kind, language:.zh)
+            var surface = example.card.primary
+            surface.id = "srf_local"
+            surface.cardId = surface.id
+            let payload = String(decoding:try JSONEncoder().encode(example),as:UTF8.self)
+            let response = String(decoding:try JSONEncoder().encode(surface),as:UTF8.self)
+            let api = try client([Exchange("POST","widgets",body:payload,status:201,response:response)])
+            let installed = try await api.installStarter(example)
+            XCTAssertEqual(installed.id,"srf_local")
+            XCTAssertNil(installed.programId)
+            XCTAssertNil(installed.localWidget?.automationId)
+        }
     }
 
     func testSignInUsesAnAnonymousChallengeAndNeverSendsADeviceCredential() async throws {

@@ -75,6 +75,7 @@ targets:
       - path: OrbiPinApp/Sources
       - path: OrbiPinShared/Sources
       - path: OrbiPinShared/Resources
+        excludes: ["StarterCards.json"]
       - path: OrbiPinApp/Resources
       - path: ../server/internal/model/SystemCapabilities.json
         buildPhase: resources
@@ -145,6 +146,7 @@ targets:
       - path: OrbiPinMac/Sources
       - path: OrbiPinShared/Sources
       - path: OrbiPinShared/Resources
+        excludes: ["StarterCards.json"]
       - path: OrbiPinMac/Resources
     dependencies:
       - target: OrbiPinCore_macOS

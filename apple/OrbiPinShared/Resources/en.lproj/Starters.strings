@@ -3,12 +3,4 @@
 "preview" = "Preview";
 "add" = "Add";
 "open" = "Open";
-"start" = "Start 25 min";
-"unavailable" = "Examples unavailable";
-"paused" = "Resume display in Manage Widget.";
-"disabled" = "Enable the linked automation first.";
-"conflict" = "An automation with this name already exists.";
-"limit" = "You’ve reached the automation limit.";
-"busy" = "Try again in a moment.";
-"failed" = "Couldn’t start the automation. Check its run history.";
-"pending" = "Automation added. Waiting to run.";
+"unavailable" = "Couldn’t run this example.";

@@ -38,3 +38,4 @@
 "readonly" = "Buttons are inactive in this preview.";
 "detail" = "In-App Details";
 "edit.local %@" = "Read my OrbiPin widget at /api/v1/widgets/%@ and update it in place, keeping its data and links. I’d like to…";
+"delete.output" = "Removes this widget on all devices. Its automation keeps running and can still update other widgets. This one stays removed.";

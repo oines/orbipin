@@ -14,7 +14,7 @@ def export(folder, out, device):
     for case in json.loads((folder / "manifest.json").read_text()):
         for attachment in case["attachments"]:
             name = attachment.get("suggestedHumanReadableName", "")
-            match = re.match(r"^(en|zh-Hans)-(01-examples|02-island)(?:[_. -]|$)", name)
+            match = re.match(r"^(en|zh-Hans)-(01-examples|02-preview)(?:[_. -]|$)", name)
             if not match:
                 continue
             source = (folder / attachment["exportedFileName"]).resolve()

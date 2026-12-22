@@ -189,6 +189,10 @@ struct WidgetNodeView: View {
             }.gaugeStyle(.accessoryCircularCapacity).tint(tint))
         case "timer","datetext":
             guard let date = ServerDate.parse(node.str("value")) else { return AnyView(Text("—")) }
+            if type == "timer", node.str("style") == "countdown" {
+                let start = min(Date(),date)
+                return AnyView(Text(timerInterval:start...date, countsDown:true).monospacedDigit())
+            }
             let style: Text.DateStyle = type == "timer" ? .timer : node.str("style") == "relative" ? .relative : node.str("style") == "date" ? .date : .time
             return AnyView(Text(date,style:style).monospacedDigit())
         case "badge","toast","alert":

@@ -120,7 +120,12 @@ public final class OrbiPinClient: @unchecked Sendable {
     }
 
     public func removeCard(_ id: String) async throws {
-        try await sendNoContent(authorizedRequest(method: "DELETE", path: cardPath(id)))
+        guard let token, !token.isEmpty else { throw OrbiPinError.missingCredentials }
+        let request = try Self.makeRequest(
+            baseURL: baseURL, token: token, method: "DELETE", path: cardPath(id),
+            queryItems: [URLQueryItem(name:"scope", value:"widget")], timeout:timeout
+        )
+        try await sendNoContent(request)
     }
 
     private func cardPath(_ id: String) throws -> String {
