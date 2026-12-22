@@ -29,6 +29,38 @@ final class RenderTests: XCTestCase {
         XCTAssertEqual(cards.last?.members.map(\.id), ["widget", "live"])
     }
 
+    func testMediumWidgetRetainsRightColumnBeforeFallingBackToSummary() async throws {
+        // The red square on the right disappears if the three-row summary wins.
+        // The uncompressed rows alone need 160 points, more than the 138 available.
+        let json = #"""
+        {"title":"Trading clock","presentations":["widget"],"view":{"version":2,
+          "root":{"type":"text","text":"Fallback"},
+          "variants":{"widgetMedium":{"type":"vstack","gap":16,"children":[
+            {"type":"text","text":"Market","frame":{"height":24}},
+            {"type":"hstack","frame":{"height":76},"children":[
+              {"type":"text","text":"Open"},{"type":"spacer"},
+              {"type":"shape","kind":"rectangle","color":"danger","frame":{"width":32,"height":32}}
+            ]},
+            {"type":"button","label":"Refresh","actionId":"refresh","frame":{"height":28}}
+          ]}}}}
+        """#
+        let cards = try PreviewInput.decode(Data(json.utf8))
+        let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let output = try await MainActor.run {
+            try Render.render(cards, to: dir, appearances: [.light])
+        }
+        let frame = try XCTUnwrap(output.images.first { $0.variant == "widgetMedium" })
+        let bitmap = try XCTUnwrap(NSBitmapImageRep(data: Data(contentsOf: dir.appending(path: frame.file))))
+        let rightColumn = stride(from: frame.width / 2, to: frame.width, by: 6).contains { x in
+            stride(from: 0, to: frame.height, by: 6).contains { y in
+                guard let pixel = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { return false }
+                return pixel.alphaComponent > 0.9 && pixel.redComponent > pixel.greenComponent + 0.3
+            }
+        }
+        XCTAssertTrue(rightColumn, "Medium widget lost the right column to the fallback")
+    }
+
     func testShortExpandedIslandKeepsFooterInsideRoundedEnds() async throws {
         let json = #"""
         {"title":"CI","presentations":["live_activity"],"view":{"version":2,"root":{"type":"text","text":"CI"},

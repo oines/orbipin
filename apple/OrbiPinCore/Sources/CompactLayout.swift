@@ -117,7 +117,8 @@ public extension ViewDocument {
 public extension CompactLayout {
     /// SwiftUI measures the true height of each candidate. Reject rows that
     /// exceed the horizontal budget even before text and controls are measured.
-    static func widgetCandidates(_ node: ViewNode, width: Int, allowTightening: Bool) -> [ViewNode] {
+    static func widgetCandidates(_ node: ViewNode, width: Int, allowTightening: Bool,
+                                 compactHeight: Bool = false) -> [ViewNode] {
         var candidates: [ViewNode] = []
         func include(_ candidate: ViewNode) {
             if candidate.reservedWidth <= width, candidates.last != candidate { candidates.append(candidate) }
@@ -132,9 +133,14 @@ public extension CompactLayout {
         let scale = needed > width ? max(0.85, Double(width) / Double(needed)) : 1
         let narrow = scale < 1 ? node.tightened(widthScale: scale) : packed
         include(narrow)
+        // On medium widgets even a few nested 4 pt gaps can displace a
+        // complete row. Keep all columns, controls and text at native size.
+        if compactHeight {
+            include(node.tightened(widthScale: scale, compactHeight: true))
+        }
         // Fixed heights can make the row fail the vertical fit test even
         // after the gaps were reduced. Keep the typography at its native size.
-        include(node.tightened(widthScale: scale, shorten: true))
+        include(node.tightened(widthScale: scale, shorten: true, compactHeight: compactHeight))
         return candidates
     }
 }
@@ -169,10 +175,12 @@ private extension ViewNode {
         }
     }
 
-    func tightened(widthScale: Double = 1, shorten: Bool = false) -> ViewNode {
+    func tightened(widthScale: Double = 1, shorten: Bool = false, compactHeight: Bool = false) -> ViewNode {
         if isControl { return self }
         var copy = self
-        let children = kind.children.map { $0.tightened(widthScale: widthScale, shorten: shorten) }
+        let children = kind.children.map {
+            $0.tightened(widthScale: widthScale, shorten: shorten, compactHeight: compactHeight)
+        }
         let controlRow = children.contains(where: \.isControl)
         func gap(_ value: Int) -> Int { controlRow ? value : min(value, max(2, value / 2)) }
         switch kind {
@@ -182,7 +190,16 @@ private extension ViewNode {
             copy.kind = .hstack(row)
         case .vstack(var stack):
             stack.children = children
-            stack.gap = gap(stack.resolvedGap)
+            // A single footer button can sit closer to the data above it.
+            // Preserve separation between adjacent interactive rows.
+            if compactHeight {
+                let adjacentControls = zip(children, children.dropFirst()).contains {
+                    $0.0.containsControl && $0.1.containsControl
+                }
+                if !adjacentControls { stack.gap = min(2, stack.resolvedGap) }
+            } else {
+                stack.gap = gap(stack.resolvedGap)
+            }
             copy.kind = .vstack(stack)
         case .grid(var grid):
             grid.children = children

@@ -64,6 +64,10 @@ WebSocket 推送更新，重连或收到 `cards.changed` 后用 `GET /api/v1/dev
 
 系统展示优先使用专用变体。缺少布局或空间不足时，`CompactLayout` 与 `OrbiPinFittingView` 选择图标、计时器或短摘要。iOS 26 起可通过 `WidgetPushHandler` 登记小组件推送。实时活动只携带必要的视图子集，保留原始绑定以控制载荷大小。详见 [Apple 展示能力](../docs/apple-capabilities.md)。
 
+中号 v2 小组件先尝试原布局，空间不足时优先减少留白，再考虑摘要。辅助功能大字号保留原有降级策略。Go 预览仅用于估算，不能据此判断 WidgetKit 最终会选中哪一档布局。
+
+本地 JavaScript 属于实验性功能。iOS 上未声明系统操作的普通本地按钮在扩展执行，系统操作和云端按钮沿用主 App 路径。已选组件按缓存解析。状态写入后，同设备、组件版本和尺寸的下一次时间线更新优先读本机，不等待网络或图片预取。这个提示只用一次，超过 10 秒失效。WidgetKit 不提供刷新原因，合并刷新时可能延后云端同步。正常时间线和手动选择组件仍可联网。
+
 本机按钮直接触发本地 onAction。明确指定的云端按钮和实时活动按钮以原始 `surfaceId` 和 `actionId` 提交动作。HTTP 202 表示服务器已收到请求。匹配的程序负责处理动作并更新卡片，Skill 不会自动唤起聊天中的 Agent。字段和授权范围见[协议](../protocol/README.md)。
 
 ## 准备 Apple Developer 账号

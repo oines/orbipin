@@ -170,6 +170,28 @@ final class CardTests: XCTestCase {
         XCTAssertEqual(CompactLayout(root).actionSummary(title: "Actions")?.kind.children.dropFirst().map { $0 }, actions)
     }
 
+    func testMediumClockUsesCompactSpacingBeforeDroppingTheSecondColumn() throws {
+        let value = ViewNode(kind: .text(TextNode(text: "GDP", style: .footnote)))
+        let column = ViewNode(kind: .vstack(VStackNode(gap: 8, children: [value, value, value, value])))
+        let body = ViewNode(kind: .hstack(HStackNode(gap: 8, children: [column, column])))
+        let refresh = ViewNode(kind: .button(ButtonNode(label: "刷新", actionId: "refresh")),
+                               frame: FrameSpec(width: .points(70), height: .points(44)))
+        let footer = ViewNode(kind: .hstack(HStackNode(gap: 8, children: [value, refresh])))
+        let root = ViewNode(kind: .vstack(VStackNode(gap: 12, children: [value, body, footer])))
+        let choices = CompactLayout.widgetCandidates(root, width: 328, allowTightening: true, compactHeight: true)
+        XCTAssertEqual(choices.first, root)
+        guard case .vstack(let last) = choices.last?.kind else { return XCTFail("Missing compact layout") }
+        XCTAssertEqual(last.resolvedGap, 2)
+        XCTAssertEqual(last.children.last, footer)
+        let columns = last.children[1].kind.children
+        XCTAssertEqual(columns.count, 2)
+        guard case .vstack(let details) = columns[1].kind else { return XCTFail("Missing second column") }
+        XCTAssertEqual(details.resolvedGap, 2)
+        XCTAssertEqual(details.children, Array(repeating: value, count: 4))
+        XCTAssertEqual(CompactLayout.widgetCandidates(root, width: 328, allowTightening: false,
+                                                     compactHeight: true), [root])
+    }
+
     func testCompactSummarySkipsWhitespaceFillers() throws {
         let nodes = [" ", "Heading", "\n", "Value"].map { ViewNode(kind: .text(TextNode(text: $0))) }
         let compact = CompactLayout(ViewNode(kind: .vstack(VStackNode(children: nodes))))

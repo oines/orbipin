@@ -39,10 +39,15 @@ public struct OrbiPinFittingView: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.78)
                     .accessibilityLabel(Text(verbatim: title))
-            } else if variant == .widgetLarge || variant == .widgetExtraLarge {
+            } else if variant == .widgetLarge || variant == .widgetExtraLarge ||
+                        (variant == .widgetMedium && document.version == 2) {
+                // A medium widget has the width of a large widget but far
+                // less height. Try the whole layout with reduced whitespace
+                // before dropping the user's data in favor of a summary.
                 GeometryReader { bounds in
                     let candidates = CompactLayout.widgetCandidates(
-                        node, width: Int(bounds.size.width), allowTightening: !typeSize.isAccessibilitySize
+                        node, width: Int(bounds.size.width), allowTightening: !typeSize.isAccessibilitySize,
+                        compactHeight: variant == .widgetMedium
                     )
                     fitting(node, candidates: candidates)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
