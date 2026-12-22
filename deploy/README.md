@@ -4,6 +4,10 @@
 
 API 以 `orbipin` 运行，JS 执行进程使用独立的 `orbipin-sandbox` 身份。域名、Apple 应用标识和 App Group 在客户端、服务端与开发者后台必须一致。
 
+## 静态首页
+
+同一域名下，Caddy 从 `/srv/orbipin/site/current` 读取中英文首页、`/landing/` 资源、robots.txt 和 sitemap.xml。按[站点发布说明](../site/README.md)单独安装静态文件。API、私密 Skill、帮助和隐私页仍由原服务提供。
+
 ## 日常发布
 
 合并到 `main` 后，[CI](../.github/workflows/ci.yml) 按文件选择发布任务。服务端、嵌入的 Skill、Go 依赖、服务构建或部署流程有变化时，密钥扫描和服务端测试通过后，GitHub 自动调用 [Deploy hosted API](../.github/workflows/deploy.yml) 构建并部署同一提交。单改 Apple 客户端、测试或文档不会重启 VPS。也可以在 `main` 手动触发重新部署。

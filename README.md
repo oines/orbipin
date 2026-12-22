@@ -20,7 +20,7 @@ Agent 会创建一个课表程序。它可以让同一张卡片在桌面常驻�
 
 接入指令含私密链接，只交给你信任的 Agent。可在「设置 → Agent」吊销访问权限。已创建的程序会继续运行。
 
-**当前阶段**　iOS 正在通过 TestFlight 进行内部测试，仅限受邀账号。实时活动的启动、推送和小组件实际刷新时间由系统调度，无法保证在某一分钟准时出现。
+**当前阶段**　可通过 [TestFlight 加入公测](https://testflight.apple.com/join/VmBJXUQQ)，也可先到[作品库](https://orbipin.oines.dev/#gallery)复制预览指令。实时活动的启动、推送和小组件实际刷新时间由系统调度，无法保证在某一分钟准时出现。
 
 ## 让 Agent 在 iPhone 上办一件事
 

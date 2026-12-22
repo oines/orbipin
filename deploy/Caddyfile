@@ -9,7 +9,6 @@
 http://orbipin.oines.dev:18080 {
 	bind 127.0.0.1
 	header {
-		Cache-Control "private, no-store"
 		Referrer-Policy no-referrer
 		X-Content-Type-Options nosniff
 		-Server
@@ -20,8 +19,25 @@ http://orbipin.oines.dev:18080 {
 	# Cloudflare supplies the visitor protocol. The local tunnel uses HTTP.
 	@insecure not header X-Forwarded-Proto https
 	redir @insecure https://orbipin.oines.dev{uri} 308
-	respond /readyz 404
-	reverse_proxy 127.0.0.1:8787 {
-		header_up X-Forwarded-Proto https
+	# Only the public landing page and its static resources live on disk.
+	@site {
+		method GET HEAD
+		path / /en /en/ /landing/* /robots.txt /sitemap.xml
+	}
+	handle @site {
+		root * /srv/orbipin/site/current
+		header Cache-Control "public, max-age=60, must-revalidate"
+		@download path /landing/tools/*/orbipin-preview /landing/tools/*/orbipin-preview.exe
+		header @download Content-Type application/octet-stream
+		header Content-Security-Policy "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+		encode gzip
+		file_server
+	}
+	handle {
+		header Cache-Control "private, no-store"
+		respond /readyz 404
+		reverse_proxy 127.0.0.1:8787 {
+			header_up X-Forwarded-Proto https
+		}
 	}
 }
