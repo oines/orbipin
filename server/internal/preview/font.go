@@ -2,6 +2,7 @@ package preview
 
 import (
 	_ "embed"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
@@ -20,11 +21,47 @@ import (
 //go:embed fonts/preview.ttf
 var typeface []byte
 
+//go:embed fonts/ipa.ttf
+var phonetics []byte
+
 //go:embed fonts/OFL.txt
 var FontLicense string
 
+// Keep existing metrics and glyphs. Missing phonetic symbols must use the
+// same fallback for line wrapping, measurement and actual glyph painting.
+type previewFace struct {
+	font.Face
+	fallback font.Face
+}
+
+func (f previewFace) selectFace(r rune) font.Face {
+	if r >= 0x014a && r <= 0x1dbf {
+		if _, ok := f.Face.GlyphAdvance(r); !ok {
+			return f.fallback
+		}
+	}
+	return f.Face
+}
+
+func (f previewFace) Glyph(dot fixed.Point26_6, r rune) (image.Rectangle, image.Image, image.Point, fixed.Int26_6, bool) {
+	return f.selectFace(r).Glyph(dot, r)
+}
+
+func (f previewFace) GlyphBounds(r rune) (fixed.Rectangle26_6, fixed.Int26_6, bool) {
+	return f.selectFace(r).GlyphBounds(r)
+}
+
+func (f previewFace) GlyphAdvance(r rune) (fixed.Int26_6, bool) {
+	return f.selectFace(r).GlyphAdvance(r)
+}
+
+func (f previewFace) Close() error {
+	return errors.Join(f.Face.Close(), f.fallback.Close())
+}
+
 type painter struct {
 	family        *opentype.Font
+	fallback      *opentype.Font
 	faces         map[int]font.Face
 	now           time.Time
 	dark, compact bool
@@ -36,7 +73,11 @@ func newPainter(now time.Time) (*painter, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &painter{family: f, faces: map[int]font.Face{}, now: now}, nil
+	fallback, err := opentype.Parse(phonetics)
+	if err != nil {
+		return nil, err
+	}
+	return &painter{family: f, fallback: fallback, faces: map[int]font.Face{}, now: now}, nil
 }
 func (p *painter) close() {
 	for _, f := range p.faces {
@@ -52,7 +93,10 @@ func (p *painter) face(px int) font.Face {
 	if f := p.faces[px]; f != nil {
 		return f
 	}
-	f, _ := opentype.NewFace(p.family, &opentype.FaceOptions{Size: float64(px), DPI: 72})
+	options := &opentype.FaceOptions{Size: float64(px), DPI: 72}
+	primary, _ := opentype.NewFace(p.family, options)
+	ipa, _ := opentype.NewFace(p.fallback, options)
+	f := previewFace{primary, ipa}
 	p.faces[px] = f
 	return f
 }
