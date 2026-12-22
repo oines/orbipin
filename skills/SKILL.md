@@ -1,6 +1,6 @@
 ---
 name: orbipin
-description: Build, preview and publish iPhone and iPad widgets with OrbiPin. Use View v2 JSON for dashboards, Live Activities, Dynamic Island and Mac menu bar items. Run automations on schedules, webhooks and button taps, call HTTPS APIs and send notifications. Maintain existing experimental local JavaScript widgets. Manage calendars, reminders, OrbiPin alarms and timers, or request precise location with a map.
+description: Build, preview and publish OrbiPin widgets on iPhone and iPad. Default to View v2 for dashboards, Live Activities, Dynamic Island and Mac menu bar items. Experimental local JavaScript supports offline flashcards, tap counters, turn-based games, custom detail views and on-device actions with user opt-in. Run cloud automations on schedules, webhooks and taps, call HTTPS APIs and send notifications. Manage calendars, reminders, OrbiPin alarms and timers, or request precise location with a map.
 ---
 
 # OrbiPin
@@ -13,7 +13,7 @@ Skill revision: {{ORBIPIN_REVISION}}
 
 ## Start with the user's goal
 
-- **Widget** — Show information on a device. Use [View v2 JSON]({{ORBIPIN_URL}}/references/ui.md), the supported default for new layouts. A standalone widget needs no automation. Preview the [next class example]({{ORBIPIN_URL}}/examples/next-class-v2.json), then publish the adapted `{key,title,view}` with [`POST /surfaces`]({{ORBIPIN_URL}}/references/api.md) when authorized. One view can include multiple sizes, data bindings, a native countdown and URL targets.
+- **Widget** — Show information on a device. Use [View v2 JSON]({{ORBIPIN_URL}}/references/ui.md) by default for multiple sizes, data bindings, countdowns and links. A standalone widget needs no automation. Preview the [next class example]({{ORBIPIN_URL}}/examples/next-class-v2.json), then publish the adapted `{key,title,view}` with [`POST /surfaces`]({{ORBIPIN_URL}}/references/api.md) when authorized. For offline interactions, per-device state or a custom detail view, explain the experimental local JavaScript option below.
 - **Automation** — Run in the cloud on a schedule, webhook, manual run or button tap. An [automation]({{ORBIPIN_URL}}/references/automations.md) can run independently, send [notifications]({{ORBIPIN_URL}}/references/notifications.md) or update one or more widgets. Its [cloud JavaScript]({{ORBIPIN_URL}}/references/runtime.md) publishes v2 views via `orbipin.surface.publish` with stable keys. Use v2 for [Live Activities and Dynamic Island]({{ORBIPIN_URL}}/references/live-activities.md) too.
 - **Device request** — To read a schedule, set an alarm or perform another direct device task, send a [request]({{ORBIPIN_URL}}/references/requests.md). Discover parameters and availability with `GET /capabilities` and `GET /capabilities/{group}`. Check `remote`, `local`, `foreground` and OS requirements individually. Only remote operations can be requested.
 
@@ -25,13 +25,17 @@ Calendar, reminders, alarms, timers and one-time location support device request
 
 Read the current object before editing. Find a widget by `cardId` in `GET /surfaces` and use the matching surface's `id`. With `localWidget`, edit `/widgets/{id}` even when its fallback says `view.version: 2`. With `programId`, edit the owning `/programs/{programId}`. Otherwise update `/surfaces/{id}`. Preserve IDs, keys, bindings, unrelated fields and state. Never migrate or delete content just to change its layout.
 
-## Experimental widget features
+## When to mention experimental local JavaScript
 
-Local JavaScript (View v3) is experimental and discouraged for new widgets. The stock creation prompt in older builds mentions `/api/v1/widgets` automatically. That wording alone does not opt the user in. Use v2 by default.
+If v2 meets the request, use it without asking the user to pick a technology. When the requested behavior needs on-device logic, **offer local JavaScript (View v3) as an experimental option**, even if the user never names it. Explain what it enables in their terms.
 
-View v2 cannot run offline game logic, keep per-device interaction state, invoke device APIs directly or define a custom in-app detail view. If a request needs these features, explain the limitation and the experimental preview and responsiveness risks. Only create a local script when the user explicitly chooses local JavaScript or accepts the experiment. Keep existing local widgets working without asking again.
+- A daily word fits v2. Flipping it offline and remembering progress on this phone can use local JavaScript. An optional automation can supply new words.
+- A score display fits v2. For an offline puzzle, local JavaScript can update the board after each move. Home Screen taps can take time to redraw, so offer an in-app detail view for rapid input.
+- For a step counter using HealthKit, explain that the user refreshes in OrbiPin after authorization. The Home Screen shows the last local reading.
 
-For those widgets only, use [`/widgets`]({{ORBIPIN_URL}}/references/widgets.md), [v3 nodes]({{ORBIPIN_URL}}/references/local-ui.md) or the [UI SDK]({{ORBIPIN_URL}}/ui.js). Keep frequent taps local. An optional linked automation can update external data via `orbipin.widget.update(key, data)`.
+Mention that preview layout and tap latency may differ on device. Only create a local script when the user explicitly chooses it or accepts the experiment. The stock prompt in older builds mentions `/api/v1/widgets` automatically and does not count as opt-in. Maintain existing local widgets without asking again.
+
+For those widgets only, use [`/widgets`]({{ORBIPIN_URL}}/references/widgets.md) with [v3 nodes]({{ORBIPIN_URL}}/references/local-ui.md) or the [UI SDK]({{ORBIPIN_URL}}/ui.js). Keep progress in `ctx.state`. A linked automation can update external data via `orbipin.widget.update(key, data)`.
 
 ## Finish device requests
 
