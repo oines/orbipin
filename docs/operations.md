@@ -5,18 +5,21 @@
 在主机上检查下列项目。外部用户只能访问存活检查，执行就绪检查必须直连本机。
 
 ```sh
-curl -fsS https://orbipin.oines.dev/api/v1/health
 curl -sS -i http://127.0.0.1:8787/readyz
-systemctl status orbipin orbipin-sandbox caddy postgresql@17-main
+curl -fsS -H 'Host: orbipin.oines.dev' -H 'X-Forwarded-Proto: https' http://127.0.0.1:18080/api/v1/health
+curl -fsS http://127.0.0.1:20241/ready
+curl -fsS https://orbipin.oines.dev/api/v1/health
+systemctl status orbipin orbipin-sandbox caddy orbipin-tunnel postgresql@17-main
 journalctl -u orbipin-monitor.service -p err --since '24 hours ago'
 journalctl -u orbipin -u orbipin-sandbox --since '10 minutes ago'
 ```
 
-`/api/v1/health` 仅确认 API 有响应。`/readyz` 正常返回 200。异常时返回 503 和检查项名称，例如 `{"ok":false,"failed":["scheduler","queue"]}`。检查不会执行用户脚本或读取凭据。正常结果不能证明真机登录、Apple 推送和实际展示成功。
+`/api/v1/health` 仅确认 API 有响应。`/readyz` 在 API 本机端口正常返回 200，异常时返回 503 和检查项名称，例如 `{"ok":false,"failed":["scheduler","queue"]}`。公网 HTTPS 访问该路径应返回 404。隧道的 `/ready` 只检查连接状态。正常结果不能证明真机登录、Apple 推送和实际展示成功。
 
 | 异常项 | 判断与下一步 |
 | --- | --- |
-| `https` | 公网检查失败、返回了错误内容或缺少 `no-store`。先比较本机的 `/api/v1/health`，再检查 Caddy、证书和 Cloudflare。 |
+| `https` | 公网检查失败、内容异常或缺少 `no-store`。依次检查 API、回环 Caddy、隧道和 Cloudflare 的代理 CNAME。若本机检查都通过，检查边缘 TLS 和缓存规则。 |
+| `orbipin-tunnel` | 检查 `systemctl status orbipin-tunnel`、隧道凭据文件权限和出站连通性。运行 `cloudflared tunnel --config /etc/orbipin-tunnel.yml ingress validate` 校验配置。不要开启记录请求 URL 的调试日志。 |
 | `readiness` | 本地请求失败或响应异常。检查 API 单元、端口与重启记录。 |
 | `database` | 只读队列查询失败或超过 2 秒。用 `pg_isready` 检查数据库，再看连接与磁盘压力。 |
 | `scheduler` | 调度器超过 30 秒没有成功完成到期扫描。先排查数据库、长任务和进程日志。 |
@@ -26,6 +29,8 @@ journalctl -u orbipin -u orbipin-sandbox --since '10 minutes ago'
 | `memory` | Linux 的 `MemAvailable` 低于 64 MiB 或读数缺失。用 `free -h`、`systemd-cgtop` 和内核日志检查内存压力。 |
 | `backup` / `backup_sync` | 每日加密快照或异地备份同步单元处于 `failed` 状态。用 `journalctl -u orbipin-backup.service -u orbipin-backup-sync.service` 检查磁盘空间、对象存储连通性与凭据。 |
 | systemd 单元名 | 对应服务未运行或无法查询。用 `systemctl status` 查看启动失败原因。 |
+
+按[部署说明](../deploy/README.md#源站入站规则)变更入口或重启主机后，用 `ss -lntup` 确认 Caddy、API 和隧道监控仅监听回环地址，用 `nft list table inet orbipin_web` 核对入站规则。从外网执行 `python3 deploy/smoke.py` 并确认客户端能收到实时更新。
 
 ## 安装与通知
 

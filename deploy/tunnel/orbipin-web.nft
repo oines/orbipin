@@ -1,0 +1,10 @@
+# Keep direct web traffic off the origin, including IPv6 and HTTP/3.
+table inet orbipin_web
+flush table inet orbipin_web
+table inet orbipin_web {
+	chain input {
+		type filter hook input priority filter; policy accept;
+		iifname != "lo" tcp dport { 80, 443, 8787, 18080, 20241 } counter drop
+		iifname != "lo" udp dport 443 counter drop
+	}
+}

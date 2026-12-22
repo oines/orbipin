@@ -1,0 +1,26 @@
+[Unit]
+Description=OrbiPin Cloudflare Tunnel
+Wants=network-online.target caddy.service
+After=network-online.target caddy.service
+
+[Service]
+Type=exec
+DynamicUser=yes
+LoadCredential=tunnel.json:/etc/orbipin/tunnel.json
+ExecStart=/usr/bin/cloudflared tunnel --config /etc/orbipin-tunnel.yml --no-autoupdate run --credentials-file %d/tunnel.json
+Restart=always
+RestartSec=5s
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+CapabilityBoundingSet=
+LimitCORE=0
+
+[Install]
+WantedBy=multi-user.target

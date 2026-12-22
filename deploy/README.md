@@ -1,6 +1,8 @@
 # 单机部署
 
-托管版使用一台 Debian 13 x86-64 主机。Caddy 接收 HTTPS，API 和 PostgreSQL 只监听本机。API 以 `orbipin` 运行，JS 执行进程使用独立的 `orbipin-sandbox` 身份。域名、Apple 应用标识和 App Group 在客户端、服务端与开发者后台必须一致。
+托管版使用一台 Debian 13 x86-64 主机。用户直接访问 `https://orbipin.oines.dev`，无需 VPN。Cloudflare 终止公网 TLS，源站上的 `cloudflared` 主动建立隧道，经本机 Caddy（`127.0.0.1:18080`）将 HTTP 和 WebSocket 请求转给 API（`127.0.0.1:8787`）。PostgreSQL 仅限本机访问。管理和发布仍走 SSH。
+
+API 以 `orbipin` 运行，JS 执行进程使用独立的 `orbipin-sandbox` 身份。域名、Apple 应用标识和 App Group 在客户端、服务端与开发者后台必须一致。
 
 ## 日常发布
 
@@ -10,7 +12,7 @@
 
 ```sh
 python3 deploy/smoke.py
-systemctl status orbipin orbipin-sandbox caddy postgresql
+systemctl status orbipin orbipin-sandbox caddy orbipin-tunnel postgresql
 journalctl -u orbipin -u orbipin-sandbox --since '10 minutes ago'
 ```
 
@@ -29,7 +31,7 @@ API 启动时在接受请求前通过 [Goose](https://pressly.github.io/goose/co
 
 ## 域名与首次安装
 
-将域名指向主机，允许 80 和 443 入站。Cloudflare 代理开启时，允许 ACME 的 HTTP 验证路径，源站取得证书后选择 Full (strict)。不要为身份、API、Webhook 或 Skill 路径添加强制缓存。私密 Skill 链接和 Webhook 路径本身就是凭证，请勿记录原始请求 URL。使用其他域名时同步修改 [Caddyfile](Caddyfile)、`ORBIPIN_PUBLIC_URL`、Apple 客户端和验收脚本。
+新主机无需开放 Web 入站端口。不要为身份、API、Webhook 或 Skill 路径添加强制缓存。私密 Skill 链接和 Webhook 路径本身就是凭证，请勿记录原始请求 URL。使用其他域名时同步修改 [隧道入口](tunnel/config.yml)、[Caddyfile](Caddyfile)、`ORBIPIN_PUBLIC_URL`、Apple 客户端和验收脚本。
 
 先在开发机执行 `make release` 和 `ssh-keygen -t ed25519 -f <仓库外的专用部署密钥路径>`。在主机安装 PostgreSQL 17、Caddy、sudo、Python 3、curl 和 [gVisor 官方稳定版 runsc](https://gvisor.dev/docs/user_guide/install/)。将仓库里的 `deploy/`、`bin/release/` 和**部署公钥**复制到主机的受控目录。以下初始化命令仅用于新主机，使用 root 在该目录运行。
 
@@ -47,6 +49,52 @@ python3 deploy/sandbox/check.py
 ```
 
 初始化脚本只在主密钥不存在时生成 32 个随机字节。生产环境请另行妥善保管 `/etc/orbipin/vault.key`。数据库和密钥缺一都会影响恢复。服务端的普通二进制更新由工作流完成。涉及 systemd 单元、Caddy、发布接收脚本和运维密钥的更改需要管理员单独安装。
+
+### Cloudflare Tunnel
+
+在源站按 [Cloudflare 官方 APT 说明](https://pkg.cloudflare.com/) 添加 `cloudflared` 签名软件源，执行 `apt-get update && apt-get install cloudflared nftables`。若限制出站，允许隧道连接 Cloudflare 的 TCP/UDP 7844 端口。
+
+在可信管理机上[创建本地管理的隧道](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/do-more-with-tunnels/local-management/create-local-tunnel/)。只传送这条隧道的 JSON，账户证书 `cert.pem` 留在管理机。下例使用已核实主机密钥且可运行 `sudo -n` 的管理账号。
+
+```sh
+cloudflared tunnel login
+cloudflared tunnel create orbipin-web
+uuid='<上一步输出的隧道 UUID>'
+ssh -T -o StrictHostKeyChecking=yes '<管理 SSH 别名>' \
+  'sudo -n sh -c "cd /etc/orbipin && install -o root -g root -m 0600 /dev/null tunnel.json && cat > tunnel.json"' \
+  < "$HOME/.cloudflared/$uuid.json"
+```
+
+在源站以 root 安装配置。systemd 在启动时从 `/etc/orbipin/tunnel.json` 读取凭据，交给隧道服务的临时账号。
+
+```sh
+uuid=$(python3 -c 'import json; print(json.load(open("/etc/orbipin/tunnel.json"))["TunnelID"])')
+sed "s/TUNNEL_UUID/$uuid/" deploy/tunnel/config.yml > /etc/orbipin-tunnel.yml
+cloudflared tunnel --config /etc/orbipin-tunnel.yml ingress validate
+install -m 0644 deploy/tunnel/orbipin-tunnel.service /etc/systemd/system/orbipin-tunnel.service
+systemctl daemon-reload
+systemctl enable --now orbipin-tunnel
+curl -fsS http://127.0.0.1:8787/readyz
+curl -fsS -H 'Host: orbipin.oines.dev' -H 'X-Forwarded-Proto: https' http://127.0.0.1:18080/api/v1/health
+curl -fsS --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:20241/ready
+```
+
+对尚无 DNS 记录的域名，在管理机执行 `cloudflared tunnel route dns orbipin-web orbipin.oines.dev`，创建指向 `<UUID>.cfargotunnel.com` 的代理 CNAME。再从外网运行 `python3 deploy/smoke.py`，确认客户端能收到 WebSocket 更新。
+
+**已有域名迁移**时，先保留原 DNS 配置和 HTTPS 入口，单独启动回环 Caddy 站点和隧道。确认本机检查通过后，将该域名的原回源记录切换为上述代理 CNAME。等待边缘节点收敛，多次从外网验证 HTTPS 和 WebSocket 稳定后，再关闭旧入口并应用下方规则。切换期间如有异常，可恢复原 DNS 记录。
+
+### 源站入站规则
+
+[独立的 inet 表](tunnel/orbipin-web.nft)同时覆盖 IPv4 和 IPv6，只丢弃非回环接口上发往 Web、API 和隧道监控端口的流量，保留现有 SSH 规则。
+
+```sh
+nft -c -f deploy/tunnel/orbipin-web.nft && nft -f deploy/tunnel/orbipin-web.nft
+install -D -m 0644 deploy/tunnel/orbipin-web.nft /etc/nftables.d/orbipin-web.nft
+```
+
+检查 `/etc/nftables.conf`，若已有通配规则包含此文件则无需重复添加，否则追加一行 `include "/etc/nftables.d/orbipin-web.nft"`。保留现有防火墙策略，不要覆盖主配置或清空整个规则集。确认启动配置完整后执行 `nft -c -f /etc/nftables.conf && systemctl enable nftables`，再从外网复测。
+
+### GitHub 发布环境
 
 在 GitHub 创建三个仅允许 `main` 的环境 `production`、`testflight`、`appstore`。仅 `appstore` 保留必选审核人。服务端变更通过检查后自动部署到 `production`。仅在 `main` 手动触发 iOS release 并选择上传目标时才使用 `testflight`。仅在 `production` 保存以下 Environment Secrets。
 

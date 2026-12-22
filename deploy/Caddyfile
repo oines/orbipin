@@ -6,12 +6,8 @@
 	}
 }
 
-orbipin.oines.dev {
-	tls {
-		issuer acme {
-			disable_tlsalpn_challenge
-		}
-	}
+http://orbipin.oines.dev:18080 {
+	bind 127.0.0.1
 	header {
 		Cache-Control "private, no-store"
 		Referrer-Policy no-referrer
@@ -21,6 +17,11 @@ orbipin.oines.dev {
 	request_body {
 		max_size 1MB
 	}
+	# Cloudflare supplies the visitor protocol. The local tunnel uses HTTP.
+	@insecure not header X-Forwarded-Proto https
+	redir @insecure https://orbipin.oines.dev{uri} 308
 	respond /readyz 404
-	reverse_proxy 127.0.0.1:8787
+	reverse_proxy 127.0.0.1:8787 {
+		header_up X-Forwarded-Proto https
+	}
 }

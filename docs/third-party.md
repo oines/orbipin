@@ -11,7 +11,9 @@
 | `github.com/gorilla/websocket` | 向已授权设备和 Agent 发送变更通知 |
 | `github.com/MoeForge/moejs` | 在独立脚本进程内编译和运行 JavaScript |
 | gVisor `runsc` | 为每次执行创建一次性沙箱。配置见[沙箱部署说明](../deploy/sandbox/README.md) |
-| Caddy | HTTPS 终止和 WebSocket 反向代理 |
+| Cloudflare Tunnel、`cloudflared` | Cloudflare 边缘终止公网 TLS，源站主动建立[隧道](../deploy/README.md#cloudflare-tunnel)连接 |
+| Caddy | 在回环地址接收隧道请求，限制请求体大小并反向代理 HTTP 和 WebSocket |
+| nftables | 限制 IPv4 和 IPv6 对源站 Web、API 和隧道监控端口的直接访问 |
 
 APNs 客户端使用 Go 标准库处理 HTTP/2、TLS 和签名。脚本通过宿主执行受[出站策略](../server/internal/core/egress.go)限制的网络请求。
 

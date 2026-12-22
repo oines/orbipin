@@ -1,0 +1,8 @@
+tunnel: TUNNEL_UUID
+metrics: 127.0.0.1:20241
+# Request failure logs can include private Skill and webhook URLs.
+loglevel: fatal
+ingress:
+  - hostname: orbipin.oines.dev
+    service: http://127.0.0.1:18080
+  - service: http_status:404

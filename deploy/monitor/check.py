@@ -13,7 +13,7 @@ import urllib.request
 
 PUBLIC = "https://orbipin.oines.dev/api/v1/health"
 LOCAL = "http://127.0.0.1:8787/readyz"
-UNITS = ("orbipin", "orbipin-sandbox", "postgresql@17-main", "caddy")
+UNITS = ("orbipin", "orbipin-sandbox", "postgresql@17-main", "caddy", "orbipin-tunnel")
 OPTIONAL_FAILED_UNITS = (("orbipin-backup", "backup"), ("orbipin-backup-sync", "backup_sync"))
 READY_CODES = {"scheduler", "database", "sandbox", "queue"}
 CODES = READY_CODES | set(UNITS) | {code for _, code in OPTIONAL_FAILED_UNITS} | {"https", "readiness", "disk", "memory"}

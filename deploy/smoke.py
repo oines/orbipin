@@ -1,10 +1,26 @@
 #!/usr/bin/env python3
 """Check public routing, private caching and login rejection without real tokens."""
+import http.client
 import json
 import urllib.error
+import urllib.parse
 import urllib.request
 
 BASE = "https://orbipin.oines.dev"
+
+
+def check_https_redirect():
+    # The tunnel's local hop is HTTP. Never serve the public API over plaintext.
+    path = "/api/v1/health"
+    conn = http.client.HTTPConnection(urllib.parse.urlsplit(BASE).hostname, timeout=12)
+    try:
+        conn.request("GET", path)
+        with conn.getresponse() as res:
+            if res.status not in (301, 308) or res.getheader("Location") != BASE + path:
+                raise RuntimeError("expected an HTTP redirect to the public HTTPS endpoint")
+            print(res.status, "HTTP to HTTPS")
+    finally:
+        conn.close()
 
 
 def check(path, status, data=None):
@@ -31,6 +47,7 @@ def check(path, status, data=None):
 
 
 if __name__ == "__main__":
+    check_https_redirect()
     if json.loads(check("/api/v1/health", 200)).get("ok") is not True:
         raise RuntimeError("unexpected health response")
     check("/readyz", 404)
@@ -54,5 +71,6 @@ if __name__ == "__main__":
         "device": {"name": "smoke", "platform": "ios"}
     }).encode())
     check("/api/v1/device/state", 401)
+    check("/api/v1/ws", 401)
     check("/api/v1/pair", 404, b"{}")
     check("/s/invalid/SKILL.md", 404)
