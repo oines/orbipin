@@ -19,6 +19,9 @@ concurrency:
 jobs:
   changes:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
     timeout-minutes: 5
     outputs:
       go: ${{ steps.paths.outputs.go }}
@@ -33,10 +36,20 @@ jobs:
       - id: paths
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
-            printf '%s\n' go=false hosted=false apple=true tooling=true >> "$GITHUB_OUTPUT"
+            # Reuse only the latest main push check for this commit. Otherwise run it here.
+            apple=true
+            runs="repos/$GITHUB_REPOSITORY/actions/workflows/apple-checks.yml/runs"
+            if gh api "$runs?event=push&branch=main&head_sha=$GITHUB_SHA&per_page=1" |
+                jq -e --arg sha "$GITHUB_SHA" '.workflow_runs[0] | .head_sha == $sha and
+                  .head_branch == "main" and .event == "push" and .conclusion == "success"' >/dev/null; then
+              echo "Apple checks already passed on main for $GITHUB_SHA"
+              apple=false
+            fi
+            printf '%s\n' go=false hosted=false "apple=$apple" tooling=true >> "$GITHUB_OUTPUT"
             exit 0
           fi
           # Unknown comparisons require all tests and never deploy.

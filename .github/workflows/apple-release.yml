@@ -41,6 +41,9 @@ concurrency:
 
 jobs:
   verify:
+    permissions:
+      contents: read
+      actions: read
     if: >-
       github.event_name == 'workflow_dispatch' && github.repository == 'oines/orbipin' &&
       github.ref == 'refs/heads/main' && inputs.destination == 'testflight'

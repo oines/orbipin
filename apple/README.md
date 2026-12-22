@@ -102,7 +102,7 @@ python3 -B apple/scripts/local_release.py 1.0 2 --upload
 
 只有在 `oines/orbipin` 的 `main` 手动运行 [iOS release](../.github/workflows/apple-release.yml) 才能通过 GitHub Actions 上传或晋升构建。
 
-- 手动上传会先对所选提交执行密钥扫描、Apple 测试和发布工具检查。无需等待服务端构建或部署。版本号留空时读取 `project.yml` 的 `MARKETING_VERSION`。构建号需显式填写，并先在 App Store Connect 核实该号尚未使用。
+- 手动上传会执行密钥扫描和发布工具检查。同一提交在 `main` 上通过了 Apple 测试时，直接复用该结果。没有通过记录或查询失败时，上传前会运行 Apple 测试。无需等待服务端构建或部署。版本号留空时读取 `project.yml` 的 `MARKETING_VERSION`。构建号需显式填写，并先在 App Store Connect 核实该号尚未使用。
 - 上传后会校验构建具备外测资格（`APP_STORE_ELIGIBLE`）且已分发给 `OrbiPin Internal` 内部组。该组须在 App Store Connect 中启用自动分发。真机验证通过后，可手动将同一构建晋升到公测组或正式提审，无需重打包。
 - 工作流在打包前校验证书与描述文件的有效期。已过期时立即停止，剩余不足 30 天时在 GitHub Actions 发出警告。归档上传在 Apple Silicon macOS 上完成，随后的 Apple 处理与内部组分配轮询移交 Linux Runner 执行。
 - Apple 处理超过 30 分钟时，先看 App Store Connect 的上传状态。已出现在构建列表的同号构建可以在原 iOS release 运行中选择 **Re-run failed jobs**，仅重跑 Linux 轮询检查，不会重新占用 macOS 打包或再次上传。被 Apple 判为无效的包需要修复后重新构建。

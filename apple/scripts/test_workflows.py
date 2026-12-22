@@ -1,5 +1,6 @@
 """Run the actual CI path and gate shell blocks offline in disposable Git repositories."""
 
+import json
 import os
 from pathlib import Path
 import re
@@ -99,7 +100,33 @@ class WorkflowTests(unittest.TestCase):
             self.assertEqual(classify("apple/store/README.md"), {"tooling"})
             self.assertEqual(classify("docs/notes.md"), set())
             self.assertEqual(classify(api, before="0" * 40), {"go", "tooling"})
-            self.assertEqual(classify(api, event="workflow_dispatch", before=""), {"apple", "tooling"})
+
+    def test_manual_upload_reuses_only_a_passing_main_check_for_this_commit(self):
+        script = block_after("- id: paths")
+        passed = dict(event="push", head_branch="main", head_sha="abc", conclusion="success")
+        with tempfile.TemporaryDirectory() as temp:
+            output = Path(temp) / "outputs"
+            gh = Path(temp) / "gh"
+            gh.write_text('#!/bin/sh\ncat "$RESPONSE"\n')
+            gh.chmod(0o755)
+            response = Path(temp) / "response"
+            env = dict(PATH=temp + os.pathsep + os.environ["PATH"], RESPONSE=str(response),
+                       GITHUB_REPOSITORY="oines/orbipin", GITHUB_SHA="abc", GITHUB_OUTPUT=str(output),
+                       GITHUB_EVENT_NAME="workflow_dispatch")
+
+            def flags(*runs):
+                response.write_text(json.dumps({"workflow_runs": runs}))
+                output.write_text("")
+                subprocess.run(["bash", "-ec", script], env=env, check=True, capture_output=True)
+                return {k for k, v in (line.split("=") for line in output.read_text().splitlines()) if v == "true"}
+
+            self.assertEqual(flags(passed), {"tooling"})
+            self.assertEqual(flags(), {"apple", "tooling"})
+            for key, value in [("head_sha", "xyz"), ("head_branch", "dev"), ("event", "pull_request"),
+                               ("conclusion", None), ("conclusion", "failure")]:
+                self.assertEqual(flags(passed | {key: value}, passed), {"apple", "tooling"})
+            gh.write_text("#!/bin/sh\nexit 1\n")
+            self.assertEqual(flags(passed), {"apple", "tooling"})
 
     def test_gate_rejects_missing_changes_and_skipped_required_jobs(self):
         script = block_after("name: Verify required checks passed")
