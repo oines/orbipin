@@ -132,7 +132,7 @@ func (p *painter) leaf(img *image.RGBA, b *box, outer, r image.Rectangle) {
 		}
 		paintCanvas(img, n, r, ink)
 		return
-	case "shape":
+	case "shape", "widgetShape":
 		radius := map[string]int{"none": 0, "small": 8, "medium": 16, "large": 28, "full": 800}[str(n, "cornerRadius")]
 		switch n["kind"] {
 		case "circle", "capsule":
@@ -148,9 +148,16 @@ func (p *painter) leaf(img *image.RGBA, b *box, outer, r image.Rectangle) {
 			ink = p.ink("muted")
 		}
 		if a, ok := n["opacity"].(float64); ok {
-			ink = opacity(ink, a)
+			if b.kind == "shape" {
+				// View v2 quantizes straight alpha before premultiplication.
+				ink = color.RGBAModel.Convert(color.NRGBA{ink.R, ink.G, ink.B, uint8(255 * a)}).(color.RGBA)
+			} else {
+				ink = opacity(ink, a)
+			}
 		}
-		radius = 2 * number(n, "cornerRadius", radius/2)
+		if b.kind == "widgetShape" {
+			radius = 2 * number(n, "cornerRadius", radius/2)
+		}
 		pill(img, r, radius, ink)
 		return
 	case "image":

@@ -1,6 +1,6 @@
 ---
 name: orbipin
-description: Connect an Agent to iPhone and iPad. Use OrbiPin to read or manage Apple Calendar, Reminders, native OrbiPin alarms and timers, or request a precise location with a map. Build and test interactive offline JavaScript widgets with local actions, device APIs and an optional detail view. Automate schedules, HTTPS APIs and webhooks, send notifications, and publish Live Activities, Dynamic Island and Mac menu bar updates.
+description: Build, preview and publish OrbiPin widgets on iPhone and iPad. Default to View v2 for dashboards, Live Activities, Dynamic Island and Mac menu bar items. Experimental local JavaScript supports offline flashcards, tap counters, turn-based games, custom detail views and on-device actions with user opt-in. Run cloud automations on schedules, webhooks and taps, call HTTPS APIs and send notifications. Manage calendars, reminders, OrbiPin alarms and timers, or request precise location with a map.
 ---
 
 # OrbiPin
@@ -11,13 +11,31 @@ Skill revision: {{ORBIPIN_REVISION}}
 
 {{ORBIPIN_AUTH}} Append API paths below to the API base. Send JSON with `Authorization: Bearer <ORBIPIN_TOKEN>` only to that base, without redirects. Never put credentials, private URLs, webhook secrets or user data in examples, scripts or logs. Read public links below without authentication.
 
-## Choose the smallest working model
+## Start with the user's goal
 
-- A device task such as reading today's schedule or setting an alarm uses a [Request]({{ORBIPIN_URL}}/references/requests.md). Discover parameters and actual availability with `GET /capabilities` and `GET /capabilities/{group}`. Calendar, reminders, alarms, timers and one-time precise location support remote requests. Check `remote`, `local`, `foreground` and OS requirements individually. Local-only operations cannot be invoked by sending a request.
-- A board, flashcard, game or button that acts on this device uses a [Widget]({{ORBIPIN_URL}}/references/widgets.md). Write `render(ctx)` and optional `onAction(ctx)`. Use the built-in [UI SDK]({{ORBIPIN_URL}}/ui.js) or [plain views]({{ORBIPIN_URL}}/references/ui.md). Do not create an automation for local interactions.
-- A task that runs without an open app uses an [Automation]({{ORBIPIN_URL}}/references/automations.md). Its API name remains `program`. Read the [cloud runtime]({{ORBIPIN_URL}}/references/runtime.md), [notifications]({{ORBIPIN_URL}}/references/notifications.md) or [Live Activities and Dynamic Island]({{ORBIPIN_URL}}/references/live-activities.md) as needed.
-- To combine these, link one automation as a widget's data writer. `orbipin.widget.update(key, data)` replaces the external data. Each device keeps its own interaction state. Do not copy that state into a cloud database.
-- For changes, read the original `GET /widgets/{id}` or `GET /programs/{id}` first. Preserve identifiers, unrelated fields and desktop bindings. For existing cloud output inspect [surfaces and events]({{ORBIPIN_URL}}/references/api.md). Never migrate or delete existing content just to change its layout.
+- **Widget** — Show information on a device. Use [View v2 JSON]({{ORBIPIN_URL}}/references/ui.md) by default for multiple sizes, data bindings, countdowns and links. A standalone widget needs no automation. Preview the [next class example]({{ORBIPIN_URL}}/examples/next-class-v2.json), then publish the adapted `{key,title,view}` with [`POST /surfaces`]({{ORBIPIN_URL}}/references/api.md) when authorized. For offline interactions, per-device state or a custom detail view, explain the experimental local JavaScript option below.
+- **Automation** — Run in the cloud on a schedule, webhook, manual run or button tap. An [automation]({{ORBIPIN_URL}}/references/automations.md) can run independently, send [notifications]({{ORBIPIN_URL}}/references/notifications.md) or update one or more widgets. Its [cloud JavaScript]({{ORBIPIN_URL}}/references/runtime.md) publishes v2 views via `orbipin.surface.publish` with stable keys. Use v2 for [Live Activities and Dynamic Island]({{ORBIPIN_URL}}/references/live-activities.md) too.
+- **Device request** — To read a schedule, set an alarm or perform another direct device task, send a [request]({{ORBIPIN_URL}}/references/requests.md). Discover parameters and availability with `GET /capabilities` and `GET /capabilities/{group}`. Check `remote`, `local`, `foreground` and OS requirements individually. Only remote operations can be requested.
+
+Use the user's terms. `program` is the API name for an automation. A `surface` is a published display. An action on a standalone v2 widget records an event. Use an automation with a matching action trigger when a button needs server logic.
+
+Calendar, reminders, alarms, timers and one-time location support device requests. HealthKit and HomeKit operations are local-only and require OrbiPin in the foreground. Never promise access to their readings via a cloud automation or a device request.
+
+## Preserve existing work
+
+Read the current object before editing. Find a widget by `cardId` in `GET /surfaces` and use the matching surface's `id`. With `localWidget`, edit `/widgets/{id}` even when its fallback says `view.version: 2`. With `programId`, edit the owning `/programs/{programId}`. Otherwise update `/surfaces/{id}`. Preserve IDs, keys, bindings, unrelated fields and state. Never migrate or delete content just to change its layout.
+
+## When to mention experimental local JavaScript
+
+If v2 meets the request, use it without asking the user to pick a technology. When the requested behavior needs on-device logic, **offer local JavaScript (View v3) as an experimental option**, even if the user never names it. Explain what it enables in their terms.
+
+- A daily word fits v2. Flipping it offline and remembering progress on this phone can use local JavaScript. An optional automation can supply new words.
+- A score display fits v2. For an offline puzzle, local JavaScript can update the board after each move. Home Screen taps can take time to redraw, so offer an in-app detail view for rapid input.
+- For a step counter using HealthKit, explain that the user refreshes in OrbiPin after authorization. The Home Screen shows the last local reading.
+
+Mention that preview layout and tap latency may differ on device. Only create a local script when the user explicitly chooses it or accepts the experiment. The stock prompt in older builds mentions `/api/v1/widgets` automatically and does not count as opt-in. Maintain existing local widgets without asking again.
+
+For those widgets only, use [`/widgets`]({{ORBIPIN_URL}}/references/widgets.md) with [v3 nodes]({{ORBIPIN_URL}}/references/local-ui.md) or the [UI SDK]({{ORBIPIN_URL}}/ui.js). Keep progress in `ctx.state`. A linked automation can update external data via `orbipin.widget.update(key, data)`.
 
 ## Finish device requests
 
@@ -27,8 +45,10 @@ Only report success after `completed`. Inspect selected fields, partial failures
 
 ## Validate and deliver
 
-Before publishing a layout, follow [offline preview]({{ORBIPIN_URL}}/references/preview.md). Download the tool for the Agent host from `GET /tools/preview` and verify its SHA-256. Use sanitized fixtures, inspect the generated PNGs at relevant sizes and in both appearances, check warnings, and replay representative taps. Check the intermediate states and declared device or HTTP calls. Correct errors and re-render. Distinguish a mock preview from live device verification. A preview request alone does not authorize deployment.
+Before publishing, follow the [offline preview guide]({{ORBIPIN_URL}}/references/preview.md). Use `orbipin-preview --out draft next-class-v2.json` for the v2 example.
 
-For a working starting point use the [counter widget]({{ORBIPIN_URL}}/examples/counter.json) with its [action fixture]({{ORBIPIN_URL}}/examples/counter-actions.json). After an authorized write, read back the object and verify the intended fields. For real automation runs check the job outcome before reporting success.
+Inspect warnings and full-size PNGs in both appearances. Test long values and representative state changes. Leave room for native icons, labels and control padding even when the tool reports no warnings. Correct problems and re-render. Distinguish approximate previews from live device checks. A preview request alone does not authorize deployment.
+
+After an authorized write, read back the object and verify the intended fields. For real automation runs check the job outcome before reporting success.
 
 Compare `GET /health` → `skillRevision` with this Skill. On change fetch `GET /skill/private` with the existing credential. Preserve local edits and refresh only after successful retrieval.

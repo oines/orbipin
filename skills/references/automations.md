@@ -1,8 +1,10 @@
-## Working with programs
+# Automations
 
-For local drafts, go straight to Local preview. For existing workspace programs, start with `GET /programs`. For a card, find its `cardId` in `GET /surfaces` and follow `programId`. Edit that program so changes survive its next run. A program may have no active cards.
+An automation is called a program in the API. It can run without any widget, send notifications, or publish multiple [View v2](ui.md) displays through the [cloud runtime](runtime.md). For a standalone display without server logic, use [`POST /surfaces`](api.md).
 
-Use one program for work the user wants to manage together. A manual program works for static content. Before publishing a new or changed layout, preview it locally with typical and challenging inputs. Keep test data local. A request to preview or test alone does not authorize publishing or a live run.
+For local drafts, go straight to Local preview. For existing workspace programs, start with `GET /programs`. For automation output, find its `cardId` in `GET /surfaces` and follow `programId`. Edit that program so changes survive its next run.
+
+Use one program for work the user wants to manage together. Before publishing a new or changed layout, preview it locally with typical and challenging inputs. Keep test data local. A request to preview or test alone does not authorize publishing or a live run.
 
 - Create with `POST /programs`. Read `GET /programs/{id}` before editing. `PUT /programs/{id}` with the changed fields and `expectedUpdatedAt` from that read. On conflict, read again and merge. Preserve other outputs and existing keys.
 - Run with `POST /programs/{id}/run` and `{"payload":{}}` when needed. This is a real run, including alerts and external writes. Match `jobId` to `data.jobId` in `GET /events?programId={id}`. Look for `program.run` with `completed`, a retry, `program.failed` or `job.skipped`.

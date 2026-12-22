@@ -1,14 +1,20 @@
-# Local widgets
+# Experimental local JavaScript widgets
 
-One widget can have different layouts on each device. The server distributes its definition and external data. The device runs the script. Desktop placement is managed by the OS. No hosted JS quota is used for render or taps.
+Use [View v2](ui.md) and [the surface API](api.md) for new widgets by default. This reference covers existing local scripts or an explicit choice to use experimental local JavaScript. Explain that native layouts and response times can differ from offline previews. An older app’s default prompt mentioning `/api/v1/widgets` alone is not an opt-in.
 
-- `GET /widgets` lists independent widgets in `widgets`. `GET /widgets/{id}` returns a surface including `id`, `key`, `title`, `cardSymbol`, `version`, the legacy `view` fallback and `localWidget` containing the script and declarations.
+See [v3 layout syntax](local-ui.md), the [counter widget](../examples/counter.json) and its [action fixture](../examples/counter-actions.json).
+
+One widget can have different layouts on each device. The server distributes its definition and external data. The device runs the script. Desktop placement is managed by the OS. Rendering and local actions use no hosted JS quota. Cloud actions run an automation.
+
+- `GET /widgets` lists local JavaScript widgets in `widgets`. `GET /widgets/{id}` returns a surface including `id`, `key`, `title`, `cardSymbol`, `version`, the v2 `view` fallback and `localWidget` containing the script and declarations.
 - `POST /widgets` takes a **flat** JSON object. Supply a stable ASCII `key` of up to 80 bytes, `title`, and `source`. Optional fields are `symbol`, `data` (object), `hosts` (exact public HTTPS hostnames), `operations` (local capability IDs), `detail` (boolean), `automationId` and `fallback` (View v2). Default fallback is the title. Never include credentials in a script or its data.
 - `PUT /widgets/{id}` is a full definition replacement. Flatten the existing `localWidget`, add `title`, `key`, `symbol` from `cardSymbol`, `fallback` from `view` and `expectedVersion` from `version`. Change only the intended fields. Omit `data` to preserve current data. On 409 refresh and merge. The key cannot change. Removing `automationId` disconnects the writer.
 - `PUT /widgets/{id}/data` takes `{"data":{...}}`. It replaces only data. `DELETE /widgets/{id}` removes the widget. An existing automation remains independent.
-- Cloud writer example. Create an automation with `permissions.surfaces` enabled. Set its ID as `automationId` on the widget. Its `export function run(ctx)` can call `orbipin.widget.update("github",{weeks:[],total:0})`. Pausing the automation preserves local functionality. Deleting it disconnects its local widgets. Legacy program-owned outputs retain their previous lifecycle.
+- Cloud writer example. Create an automation with `permissions.surfaces` enabled. Set its ID as `automationId` on the widget. Its `export function run(ctx)` can call `orbipin.widget.update("github",{weeks:[],total:0})`. Pausing the automation preserves local functionality. Deleting it disconnects its local widgets. Automation-owned v2 outputs retain their previous lifecycle.
 
 ## Permissions and destinations
+
+For HealthKit or HomeKit, put the action in the in-app detail view. Call `ctx.system` from the user's foreground tap after authorization. Store only what the display needs in `ctx.state` and show the last refresh time. A Home Screen render can display that local snapshot but cannot request fresh readings. Do not put the result in cloud `data`, the v2 fallback, or an Agent response. Editing the script or its declared access may require renewed consent.
 
 - Use a display-only View v2 fallback. Older devices can show it before widget approval. Omit `onTap`, buttons, toggles, links and remote images from the root and all variants, including hidden children. A bundled image can use a literal `source.kind` of `asset`.
 - In View v3, declare the exact host of every `Image` and `background.image` URL, including in Detail. As with `ctx.fetch`, use HTTPS on the default port or 443 without URL credentials. A `Link` opens only on a user tap. Keep personal data out of its destination.

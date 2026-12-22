@@ -112,7 +112,7 @@ func (p *painter) measure(n Node, width int) *box {
 			b.w = 54
 		}
 		b.h = b.w
-	case "shape", "image":
+	case "shape", "widgetShape", "image":
 	default:
 		b.px = 2 * map[string]int{"largeTitle": 34, "title": 28, "headline": 17, "subheadline": 15, "body": 17, "callout": 16, "footnote": 13, "caption": 12, "code": 14}[str(n, "style")]
 		if b.px == 0 {
@@ -125,6 +125,9 @@ func (p *painter) measure(n Node, width int) *box {
 		if b.kind == "button" || b.kind == "toggle" || b.kind == "link" {
 			b.px = 30
 			b.pad += 12
+			if str(n, "symbol") != "" {
+				p.warn("Preview width excludes the " + b.kind + " symbol and spacing; the label may truncate on device")
+			}
 		}
 		if v, ok := n["font"].(float64); ok {
 			b.px = max(2, int(v*2))

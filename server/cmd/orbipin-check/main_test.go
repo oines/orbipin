@@ -152,6 +152,14 @@ func skillJSONExample(t *testing.T, heading string) string {
 }
 
 func TestSkillOfflinePreview(t *testing.T) {
+	widget, err := skills.Resource("examples/next-class-v2.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, standalone := runOK(t, string(widget), "-")
+	if len(standalone) != 1 || standalone[0].LocalWidget != nil {
+		t.Fatal("expected a standalone View v2 example")
+	}
 	var input map[string]any
 	if err := json.Unmarshal([]byte(skillJSONExample(t, "### Example program")), &input); err != nil {
 		t.Fatal(err)

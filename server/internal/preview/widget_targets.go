@@ -307,7 +307,8 @@ func checkTree(root Node, detail bool, widget *core.WidgetInput) (Node, error) {
 			}
 			out["commands"] = commands
 		case "shape", "skeleton", "loading", "map":
-			out["type"] = "shape"
+			// Keep the widget paint rules distinct from View v2 shapes.
+			out["type"] = "widgetShape"
 			out["kind"] = str(n, "name")
 			if _, ok := frame["width"]; !ok {
 				frame["width"] = "fill"

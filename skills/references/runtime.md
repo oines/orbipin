@@ -1,4 +1,6 @@
-### Runtime API (`orbipin`)
+# Cloud automation runtime (`orbipin`)
+
+Publish [View v2](ui.md) with `orbipin.surface.publish`. Use a stable key per output. The same automation can publish multiple widgets or run without a display.
 
 ```js
 const res = orbipin.fetch("https://api.github.com/repos/OWNER/REPO/releases", {
@@ -15,7 +17,7 @@ const sf = orbipin.surface.publish({
   title: "Release v1.4.0",
   presentations: ["widget", "live_activity"], // default ["widget"]
   // Optional expiresAt must be a future RFC 3339 timestamp.
-  view: { /* ViewDocument */ }
+  view: {version:2, root:{type:"text", text:"Release v1.4.0"}}
 });
 orbipin.surface.update(sf.id, { view: nextView });
 orbipin.surface.end(sf.id, { view: finalView }); // optional final view
@@ -32,6 +34,6 @@ orbipin.log("message", { any: "json" });
 
 JS can read its staged state and views. They commit together on success. An exception discards both, while diagnostic logs remain. A failed job can retry up to three attempts in total. Once an external write may have been sent, automatic retry stops. Verify the upstream outcome before retrying manually.
 
-## Replace a linked widget's data
+## Update data for an experimental local JavaScript widget
 
-Create the local widget with the automation ID in its definition. Give the automation surface write permission. Then use `orbipin.widget.update("words", {words: items})` inside the exported run function. The argument must be an object. The return value contains just the widget id and version. The write participates in the same commit as state. It cannot replace the user's widget code, read interaction state or change the widget's capabilities. For fixture-based testing, include the matching widget in the offline preview fixture. The SDK globals are available in cloud scripts. When publishing existing v2 layouts, keep the v2 field names and limits, including the tighter Live Activity payload budget.
+Only for an existing or explicitly chosen [experimental local widget](widgets.md), link the automation ID in its definition. Give the automation surface write permission. Then use `orbipin.widget.update("words", {words: items})` inside the exported run function. The argument must be an object. The return value contains just the widget id and version. The write participates in the same commit as state. It cannot replace the user's widget code, read interaction state or change the widget's capabilities. For fixture-based testing, include the matching widget in the offline preview fixture.

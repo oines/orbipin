@@ -25,8 +25,8 @@ function page(lang){
   const joinCTA=`<a class="action main-action" href="${join}">${icon('apple')}${t('加入 TestFlight 公测','Join TestFlight')}</a>`
   function previewPrompt({brief,target,appearance,path}) {
     return brief+'\n'+t(
-      `请使用 OrbiPin 的示例数据，在本地生成 ${target} 预览（--appearance ${appearance}），并把对应的 PNG 发给我。参考 ${base}/landing/preview.md 和模板 ${base}${path}.json 。无需账号或密钥，不要发布或访问真实数据。如果无法在本地渲染，请展示原始示例图 ${base}${path}.png 并注明这是示例。`,
-      `Send me a PNG preview of ${target} (--appearance ${appearance}) using sample data. Follow ${base}/landing/preview.md with the OrbiPin template ${base}${path}.json . No account or credentials are required. Do not publish or access live data. If local rendering is unavailable, show the original example ${base}${path}.png and label it as a sample.`)
+      `请使用 OrbiPin View v2 模板和示例数据，在本地生成 ${target} 预览（--appearance ${appearance}），并把对应的 PNG 发给我。参考 ${base}/landing/preview.md 和模板 ${base}${path}.json 。无需账号或密钥，不要发布或访问真实数据。如果无法在本地渲染，请展示原始示例图 ${base}${path}.png 并注明这是示例。`,
+      `Send me a PNG preview of ${target} (--appearance ${appearance}) using sample data. Follow ${base}/landing/preview.md with the OrbiPin View v2 template ${base}${path}.json . No account or credentials are required. Do not publish or access live data. If local rendering is unavailable, show the original example ${base}${path}.png and label it as a sample.`)
   }
   const clone=`<button type="button" class="action copy" data-ready="${t('复制给 Agent','Copy for agent')}" data-done="${t('已复制','Copied')}">${icon('copy')}${icon('check')}<span>${t('复制给 Agent','Copy for agent')}</span></button>`
   const joinQR=`<button class="qr-trigger" aria-label="${t('扫码加入公测','Scan to join')}" aria-haspopup="dialog">${icon('qr-code')}</button>`

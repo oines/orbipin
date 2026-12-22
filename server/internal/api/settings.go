@@ -69,9 +69,9 @@ func (srv *Server) handleCreateToken(w http.ResponseWriter, r *http.Request, a *
 		srv.writeErr(w, err)
 		return
 	}
-	prompt := "Read and install this private OrbiPin Skill. Use it to create and manage my programs.\nKeep this URL private and don’t share it elsewhere."
+	prompt := "Read and install this private OrbiPin Skill. Use it when I ask about widgets, automations or device requests. Default to View v2 for new widgets.\nKeep this URL private and don’t share it elsewhere."
 	if wantsChinese(r) {
-		prompt = "请读取并安装这份私有 OrbiPin Skill，以后用它为我创建和管理程序。\n请妥善保管这个 URL，不要发到别的地方。"
+		prompt = "请读取并安装这份私有 OrbiPin Skill，以后按我的要求管理小组件、自动化和设备请求。新建小组件默认使用 View v2。\n请妥善保管这个 URL，不要发到别的地方。"
 	}
 	srv.writeJSON(w, 201, map[string]any{
 		"prompt": prompt + "\n" + srv.baseURL(r) + "/s/" + raw + "/SKILL.md",

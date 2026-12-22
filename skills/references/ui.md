@@ -1,36 +1,6 @@
-# Local widgets · View v3
+# View v2 · Widgets, Live Activities and the Mac menu bar
 
-`render(ctx)` returns a single node. Plain objects and builders can be mixed. In the HTTP API the script belongs in `source`. The `fallback` property and automation-owned surfaces use the v2 format below. Inspect the installed `/ui.js` for all builder arguments.
-
-```js
-function render(ctx) {
-  const word = ctx.data.words?.[ctx.state.index ?? 0]
-  const heading = {type:"text", text:word?.front || "…", font:24, weight:"bold"}
-  if (["inline","circular","rectangular","menuBar"].includes(ctx.family)) return heading
-  return VStack([heading, Text(ctx.state.shown ? word?.back || "—" : "•••"),
-    Button("Flip").action("flip")]).gap(6).skeleton(!word)
-}
-```
-
-| Purpose | Builders |
-| --- | --- |
-| Layout | HStack, VStack, ZStack, Group, Wrap, Grid, Spacer, Divider. Pass an array. Add `.columns(n)` on a grid. ScrollView with a height, List, Form and Section use stacked content in widgets. The detail page scrolls. |
-| Content | Text, Markdown, RichText (inline Markdown with links removed), Badge, SFSymbol, Shape, Image, DateText, Timer. Use ISO dates with time zones. Remote image URLs must use declared HTTPS hosts. Include a visible fallback while waiting for initial access. |
-| Controls | Button, Toggle and Link. Use `.action(id,params)` on controls or `.onTap(id,params)` on content. A button can wrap a layout. Named action parameters are strings. Inline and menu bar presentations need a compact label. |
-| Detail | Menu, Stepper, TextField, TextEditor, SecureField, NumberField, Picker, SegmentedControl, DatePicker, Calendar, Slider, ColorPicker, ImagePicker, MapView. Use `.action("name")` and handle `ctx.params.value`. Photo access requires a declared system operation in onAction. Do not use form fields to collect account credentials. Set map latitude and longitude with `.set({latitude,longitude})`. |
-| Feedback | Loading, Skeleton, inline Toast and Alert labels. `.skeleton(true,{effect:"shimmer"})` shimmers only in the app detail view when motion is allowed. Disable unavailable actions. |
-| Data | Progress, Gauge and Ring take 0–1. Line, Bar, Area, Pie and Heatmap take a flat array of numbers. Heatmap is row-major. Use `.columns(14).gap(3).height(96)`. |
-| Drawing | Canvas and Path accept at most 512 sequential commands such as `[{op:"move",x:0,y:1},{op:"line",x:1,y:0},{op:"stroke",width:2}]`. Coordinates are relative to the drawing bounds. Other ops include curve (x1,y1,x2,y2), rect, ellipse, close and fill. |
-
-Raw types are lowercase, e.g. `{type:"vstack",children:[{type:"text",text:"Hello"}],gap:4}`. `SFSymbol` maps to `symbol` and `MapView` to `map`. Raw actions use `actionId` and `params`. Use stable sibling IDs with `.id(id)`. Keep each layout under 768 nodes / 128 KiB (detail 1536 / 256 KiB), 20 levels deep and 2048 chart points or commands in total. Prefer Heatmap over hundreds of individual squares.
-
-Set dimensions, min/max dimensions, fill, aspectRatio, gap, alignment, layoutPriority and padding in points. Use `.padding({top:4,leading:8,bottom:4,trailing:8})`. Text supports font size, weight, design, lineLimit, lineSpacing, tracking and head/middle/tail truncation. Colors can be semantic, HEX or `{light,dark}`. Background accepts a color, `{colors:[...]}`, `{image:url}` or `"material"`. Use cornerRadius, clip, circle mask, border, shadow, opacity, scale, rotation and offset. Use accessibilityLabel and accessibilityValue when visual meaning is unclear.
-
-Use `.contentTransition("numeric")` or opacity, `.transition("slide")`, scale or opacity, and `.animation("spring")`. Use `.swipe({left:"previous",right:"next"})` in detail only. WidgetKit controls when changes are displayed. An offline PNG cannot prove animation, hit-testing, system permission or live data behavior.
-
----
-
-# Existing cloud outputs and Live Activities
+Use this JSON format for standalone displays and automation output. Send the [complete example](../examples/next-class-v2.json) to [`POST /surfaces`](api.md) or pass the same object to `orbipin.surface.publish` in an [automation](automations.md). The document below is the inner `view` field. For existing or explicitly requested experimental local JavaScript, see [View v3](local-ui.md). Its optional v2 fallback is display-only.
 
 ## View document (`version: 2`)
 
@@ -55,7 +25,7 @@ Any bindable value/style field accepts `{"$ref": "dataKey"}` instead of a litera
 { "type": "progress", "value": { "$ref": "progress" }, "color": { "$ref": "tone" } }
 ```
 
-- Bindable: `text`, style/weight/design/color, `symbol.name/size/weight`, image `source.url`/`source.name`/`alt`, shape `color`/`opacity`, `timer.target/direction/style/weight/design/color`, `date.date/format/style/weight/design/color`, `progress.value/color`, `gauge.value/style/color`, `sparkline.values/style/color`, `badge.text/tone`, `button.label/actionId/url/style/symbol/disabled`, `toggle.label/isOn/actionId/symbol`, `onTap.url`, `link.label/url/actionId/symbol/style`, and `params` values.
+- Bindable: `text`, style/weight/design/color, `symbol.name/size/weight`, image `source.url`/`source.name`/`alt`, shape `color`/`opacity`, `timer.target/direction/style/weight/design/color`, `date.date/format/style/weight/design/color`, `progress.value/color`, `gauge.value/style/color`, `sparkline.values/style/color`, `badge.text/tone`, `button.label/actionId/url/style/symbol/disabled`, `toggle.label/isOn/actionId/symbol`, `onTap.url/actionId`, `link.label/url/actionId/symbol/style`, and `params` values.
 - Not bindable (structural): `type`, `children`, `gap`, `align`, `columns`, `minLength`, `maxLines`, `frame`, `padding`, `image.fit`, `image.cornerRadius`, `shape.kind`, `shape.cornerRadius`.
 - A `$ref` must exist in `data`; the resolved value must satisfy the field's type, enum, length and range constraints.
 
@@ -180,7 +150,7 @@ Limits and validation:
 - Serialized view ≤32 KB; ≤256 nodes; depth ≤12; ≤24 children per container; ≤16 `params`.
 - Surfaces with `presentations` containing `live_activity`: server measures APNs `content-state` + `attributes` (including filtered `root`, `data`, `onTap`, Lock Screen and island variants). Over 4096 bytes returns `view_too_large_for_live_activity`. Apple limits a Live Activity to 8 hours active + up to 4 hours on the Lock Screen.
 - Unknown `type`/fields, out-of-range enums, missing or type-mismatched bindings, invalid condition types, invalid frames, or missing `image`/`shape` frames return `invalid_view`.
-- Interactions carry either a URL or a server action ID and optional string parameters. Clients execute no downloaded scripts.
+- Interactions carry either a URL or a server action ID and optional string parameters. The view itself contains no executable code.
 
 ### Open a URL on tap
 
@@ -215,9 +185,9 @@ The whole-card target applies to background taps. Use a visible control as well 
 
 Use an absolute URL up to 4096 UTF-8 bytes. Web URLs may use HTTP or HTTPS, including local hosts and explicit ports. Installed apps can handle custom schemes such as `weixin://`, `myapp://detail/42`, `mailto:` or `tel:` with a valid target. OrbiPin reserves `orbipin://surface/<encoded-id>` for its own cards. Encode spaces as `%20`. Avoid passwords, tokens, control characters, raw whitespace and backslashes. File, script and inline data URLs are rejected. These rules apply only to user taps. Images and script network requests keep their existing restrictions.
 
-### Refresh a widget
+### Refresh an automation-owned widget
 
-For a user-requested refresh button use `{type: "button", label: "刷新", symbol: "arrow.clockwise", actionId: "refresh"}`. Declare `{"kind":"action","config":{"actionId":"refresh"}}` in `triggers` and add `"refresh":"重新获取最新数据并更新此卡片"` to `actions`. Run the same read-only fetch and publish code on the initial manual run, scheduled runs and refresh taps. Reuse the original surface `key` and `cardKey`. Keep the button on the refreshed card. A tap enqueues work. WidgetKit controls repaint timing. Do not promise an immediate screen update.
+For a user-requested refresh button use `{type: "button", label: "刷新", actionId: "refresh"}`. Declare `{"kind":"action","config":{"actionId":"refresh"}}` in `triggers` and add `"refresh":"重新获取最新数据并更新此卡片"` to `actions`. Run the same read-only fetch and publish code on the initial manual run, scheduled runs and refresh taps. Reuse the original surface `key` and `cardKey`. Keep the button on the refreshed card. A tap enqueues work. WidgetKit controls repaint timing. Do not promise an immediate screen update.
 
 ### Interactive actions
 
@@ -226,6 +196,7 @@ Use the same `actionId` (1–80 UTF-8 bytes, nonblank) for the control, its acti
 
 ## Card design
 
+- Give dynamic text its own width. In a class schedule, put the course title on its own line and the room beside the time. Keep actions out of a crowded header. Symbols, buttons and badges can occupy more space on the device than in the offline preview.
 - Lead with the most useful value. Add a caption only if it changes a decision, such as a location or a failure reason.
 - Choose an SF Symbol for `cardSymbol`. Use HTTPS artwork with explicit dimensions and alt text, or a named asset already shipped in the app.
 - Use `timer` and `date` for local updates. Use real measurements for charts, progress and status badges.
