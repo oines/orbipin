@@ -13,9 +13,10 @@ import release
 
 
 class AppStore:
-    def __init__(self, selected=None, release_type="MANUAL"):
+    def __init__(self, selected=None, release_type="MANUAL", audience="APP_STORE_ELIGIBLE"):
         self.selected = selected
         self.release_type = release_type
+        self.audience = audience
         self.mutations = []
         self.queries = {}
 
@@ -25,7 +26,7 @@ class AppStore:
             return {
                 "apps": [{"id": "app"}],
                 "apps/app/appStoreVersions": [{"id": "ios", "attributes": {"releaseType": self.release_type}}],
-                "builds": [{"id": "tested"}],
+                "builds": [{"id": "tested", "attributes": {"buildAudienceType": self.audience}}],
                 "appStoreVersions/ios/relationships/build": self.selected,
             }[path]
         self.mutations.append((method, path, data))
@@ -35,7 +36,7 @@ class AppStore:
 
 class ReleaseTests(unittest.TestCase):
     def test_rejects_automatic_and_untrusted_runs_before_reading_secrets(self):
-        for destination in ("testflight", "internal", "beta", "appstore"):
+        for destination in ("testflight", "beta", "appstore"):
             for override in [
                 {"GITHUB_EVENT_NAME": "push"}, {"GITHUB_EVENT_NAME": "pull_request"},
                 {"GITHUB_REPOSITORY": "fork/orbipin"}, {"GITHUB_REF": "refs/heads/dev"},
@@ -56,19 +57,11 @@ class ReleaseTests(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 release.validate(version, build)
 
-    def test_dispatch_forwards_the_explicit_distribution_choice_through_deliver(self):
-        env = {"GITHUB_ACTIONS": "true", "GITHUB_REF": "refs/heads/main",
-               "GITHUB_REPOSITORY": "oines/orbipin",
-               "GITHUB_EVENT_NAME": "workflow_dispatch", "VERSION": "1.0", "BUILD": "2",
-               "ASC_KEY_ID": "A" * 10, "ASC_ISSUER_ID": "B" * 36, "ASC_KEY_P8_BASE64": "YQ=="}
-        for destination, expected in [("internal", True), ("testflight", False)]:
-            with patch.dict("os.environ", env, clear=True), patch.object(release, "apple_api") as api, \
-                    patch.object(release, "deliver") as deliver, patch.object(release, "upload") as upload:
-                release.main(destination)
-                self.assertEqual(deliver.call_args.args[:3], (api.return_value, "1.0", "2"))
-                self.assertEqual(deliver.call_args.kwargs, {"internal_only": expected, "rerun": False, "phase": "all"})
-                deliver.call_args.args[3]()
-                self.assertIs(upload.call_args.kwargs["internal_only"], expected)
+    def test_rejects_retired_internal_destination_before_reading_secrets(self):
+        with patch.dict("os.environ", DISPATCH, clear=True), patch.object(release, "setting") as setting, \
+                self.assertRaisesRegex(SystemExit, "Unexpected release destination"):
+            release.cli(["internal", "--upload-only"])
+        setting.assert_not_called()
 
     def test_dispatch_upload_defaults_version_to_project_yml_when_omitted(self):
         env = {"GITHUB_ACTIONS": "true", "GITHUB_REF": "refs/heads/main",
@@ -81,17 +74,15 @@ class ReleaseTests(unittest.TestCase):
             release.main("testflight")
         self.assertEqual(deliver.call_args.args[1:3], ("1.2", "19.1"))
 
-    def test_both_upload_modes_keep_manual_signing_and_explicit_build_number(self):
+    def test_upload_keeps_external_eligibility_manual_signing_and_explicit_build_number(self):
         profiles = {release.APP: "main", release.WIDGET: "widget"}
         with tempfile.TemporaryDirectory() as tmp:
-            for internal in (True, False):
-                args = release.export_args("app.xcarchive", Path(tmp), "team",
-                                           internal_only=internal, profiles=profiles)
-                options = plistlib.loads(args[args.index("-exportOptionsPlist") + 1].read_bytes())
-                self.assertIs(options["testFlightInternalTestingOnly"], internal)
-                self.assertFalse(options["manageAppVersionAndBuildNumber"])
-                self.assertEqual(options["signingStyle"], "manual")
-                self.assertEqual(options["provisioningProfiles"], profiles)
+            args = release.export_args("app.xcarchive", Path(tmp), "team", profiles=profiles)
+            options = plistlib.loads(args[args.index("-exportOptionsPlist") + 1].read_bytes())
+            self.assertIs(options["testFlightInternalTestingOnly"], False)
+            self.assertFalse(options["manageAppVersionAndBuildNumber"])
+            self.assertEqual(options["signingStyle"], "manual")
+            self.assertEqual(options["provisioningProfiles"], profiles)
 
     def test_selects_only_the_requested_nonexpired_ios_build(self):
         api = AppStore()
@@ -115,6 +106,12 @@ class ReleaseTests(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 release.submit(api, "2.1", "42")
             self.assertEqual(api.mutations, [])
+
+    def test_rejects_legacy_build_before_app_review(self):
+        api = AppStore(audience="INTERNAL_ONLY")
+        with self.assertRaisesRegex(SystemExit, "expected APP_STORE_ELIGIBLE"):
+            release.submit(api, "1.0", "30")
+        self.assertEqual(api.mutations, [])
 
     def test_cannot_accidentally_submit_an_unrelated_draft(self):
         api = AppStore(selected={"id": "tested"})
@@ -151,7 +148,6 @@ class DeliveryTests(unittest.TestCase):
             release.main("testflight")
         upload.assert_called_once()
         self.assertEqual(upload.call_args.args[1:3], ("1.1", "18"))
-        self.assertEqual(upload.call_args.kwargs, {"internal_only": False})
         filters = {"app": "app", "version": "18", "preReleaseVersion.version": "1.1",
                    "preReleaseVersion.platform": "IOS"}
         lookup = call("GET", "builds", filters=filters)
@@ -165,8 +161,7 @@ class DeliveryTests(unittest.TestCase):
         for groups in [[], external, self.groups * 2]:
             publish = Mock()
             with self.assertRaisesRegex(SystemExit, "Expected one internal group"):
-                release.deliver(Mock(side_effect=[self.apps, groups]), "1.0", "18", publish,
-                                internal_only=False, rerun=False)
+                release.deliver(Mock(side_effect=[self.apps, groups]), "1.0", "18", publish, rerun=False)
             publish.assert_not_called()
 
     def test_retry_verifies_existing_build_without_republishing(self):
@@ -179,24 +174,23 @@ class DeliveryTests(unittest.TestCase):
 
     def test_cannot_reuse_a_conflicting_invalid_or_expired_build(self):
         publish = Mock()
-        for existing, internal_only, rerun, message in [
-            (build(), False, False, "already exists"),
-            (build(audience="INTERNAL_ONLY"), False, True, "expected APP_STORE_ELIGIBLE"),
-            (build(audience="APP_STORE_ELIGIBLE"), True, True, "expected INTERNAL_ONLY"),
-            (build(state="INVALID"), False, True, "INVALID"),
-            (build(state="FAILED"), False, True, "FAILED"),
-            (build(expired=True), False, True, "expired"),
+        for existing, rerun, message in [
+            (build(), False, "already exists"),
+            (build(audience="INTERNAL_ONLY"), True, "expected APP_STORE_ELIGIBLE"),
+            (build(state="INVALID"), True, "INVALID"),
+            (build(state="FAILED"), True, "FAILED"),
+            (build(expired=True), True, "expired"),
         ]:
             api = Mock(side_effect=[self.apps, self.groups, existing])
             with self.subTest(message), self.assertRaisesRegex(SystemExit, message):
-                release.deliver(api, "1.0", "18", publish, internal_only=internal_only, rerun=rerun)
+                release.deliver(api, "1.0", "18", publish, rerun=rerun)
         publish.assert_not_called()
 
     def test_valid_build_without_internal_group_times_out(self):
         api = Mock(side_effect=[self.apps, self.groups, [], build(), []])
         with patch("release.time.monotonic", side_effect=[0, 1, 1900]), patch("release.time.sleep"), \
                 self.assertRaisesRegex(SystemExit, "Timed out.*OrbiPin Internal"):
-            release.deliver(api, "1.0", "18", Mock(), internal_only=False, rerun=False)
+            release.deliver(api, "1.0", "18", Mock(), rerun=False)
 
     def test_expired_jwt_and_transient_read_errors_are_retried(self):
         def response(status):
@@ -306,7 +300,13 @@ class BetaPromotionTests(unittest.TestCase):
         {"id": "int", "attributes": {"name": "OrbiPin Internal", "isInternalGroup": True}},
         {"id": "ext", "attributes": {"name": "Public Beta", "isInternalGroup": False}},
     ]
-    builds = [{"id": "tested"}]
+    builds = [{"id": "tested", "attributes": {"buildAudienceType": "APP_STORE_ELIGIBLE"}}]
+
+    def test_legacy_build_cannot_be_assigned_or_submitted_for_beta_review(self):
+        api = Mock(side_effect=[self.apps, self.groups, build(audience="INTERNAL_ONLY")])
+        with self.assertRaisesRegex(SystemExit, "expected APP_STORE_ELIGIBLE"):
+            release.promote_beta(api, "1.0", "30", "Public Beta", {"en-US": "Test"})
+        self.assertTrue(all(c.args[0] == "GET" for c in api.call_args_list))
 
     def test_promotes_tested_build_sets_notes_and_submits_beta_review(self):
         api = Mock(side_effect=[

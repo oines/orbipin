@@ -57,20 +57,20 @@ class LocalReleaseTests(unittest.TestCase):
             local_release.main(["1.0", "2", "--upload"])
         self.run.assert_called_once()
 
-    def check_upload(self, flags, *, internal_only):
+    def check_upload(self, flags):
         local_release.main(["1.0", "2", *flags])
         self.assertEqual(self.run.call_count, 2)
         self.assertEqual(self.options, {
             "destination": "upload", "method": "app-store-connect", "signingStyle": "automatic",
-            "teamID": "A" * 10, "testFlightInternalTestingOnly": internal_only,
+            "teamID": "A" * 10, "testFlightInternalTestingOnly": False,
             "uploadSymbols": True, "manageAppVersionAndBuildNumber": False,
         })
 
-    def test_explicit_upload_is_internal_and_automatically_signed(self):
-        self.check_upload(["--upload"], internal_only=True)
+    def test_upload_is_eligible_for_external_testing_and_automatically_signed(self):
+        self.check_upload(["--upload"])
 
-    def test_app_store_upload_only_changes_the_build_audience(self):
-        self.check_upload(["--upload", "--app-store"], internal_only=False)
+    def test_legacy_app_store_flag_has_the_same_export_options(self):
+        self.check_upload(["--upload", "--app-store"])
 
     def test_app_store_requires_explicit_upload_and_full_flag(self):
         with self.assertRaisesRegex(SystemExit, "--app-store requires --upload"):

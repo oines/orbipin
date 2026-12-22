@@ -45,6 +45,13 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("needs: [changes, secrets, server]", CI.split("\n  deploy:", 1)[1])
         self.assertIn("needs: [changes, secrets, server, apple]", CI.split("\n  gate:", 1)[1])
 
+    def test_testflight_is_the_only_upload_destination(self):
+        destinations = RELEASE.split("      destination:", 1)[1].split("      version:", 1)[0]
+        self.assertIn("default: testflight", destinations)
+        self.assertIn("options: [testflight, beta, appstore]", destinations)
+        self.assertIn("release.py testflight --upload-only", RELEASE)
+        self.assertIn("release.py testflight --wait-only", RELEASE)
+
     def test_scope_of_each_push_and_manual_upload(self):
         script = block_after("- id: paths")
         with tempfile.TemporaryDirectory() as temp:

@@ -5,11 +5,11 @@ on:
   workflow_dispatch:
     inputs:
       destination:
-        description: Upload to TestFlight (app-store-eligible), internal-only, promote to external beta, or submit for App Review
+        description: Upload to TestFlight for internal testing, promote the same build to external beta, or submit for App Review
         required: true
         type: choice
         default: testflight
-        options: [testflight, beta, appstore, internal]
+        options: [testflight, beta, appstore]
       version:
         description: App Store version, e.g. 1.0 (optional for uploads; required for beta/appstore)
         required: false
@@ -43,14 +43,14 @@ jobs:
   verify:
     if: >-
       github.event_name == 'workflow_dispatch' && github.repository == 'oines/orbipin' &&
-      github.ref == 'refs/heads/main' && (inputs.destination == 'internal' || inputs.destination == 'testflight')
+      github.ref == 'refs/heads/main' && inputs.destination == 'testflight'
     uses: ./.github/workflows/ci.yml
 
   testflight:
     needs: verify
     if: >-
       github.event_name == 'workflow_dispatch' && github.repository == 'oines/orbipin' &&
-      github.ref == 'refs/heads/main' && (inputs.destination == 'internal' || inputs.destination == 'testflight')
+      github.ref == 'refs/heads/main' && inputs.destination == 'testflight'
     runs-on: macos-26
     environment: testflight
     timeout-minutes: 20
@@ -64,7 +64,6 @@ jobs:
         run: bash ci/generate.sh
       - name: Archive, sign and upload to TestFlight
         env:
-          DESTINATION: ${{ inputs.destination }}
           VERSION: ${{ inputs.version }}
           BUILD: ${{ inputs.build }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
@@ -74,14 +73,14 @@ jobs:
           IOS_DISTRIBUTION_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_PASSWORD }}
           IOS_APP_PROFILE_BASE64: ${{ secrets.IOS_APP_PROFILE_BASE64 }}
           IOS_WIDGETS_PROFILE_BASE64: ${{ secrets.IOS_WIDGETS_PROFILE_BASE64 }}
-        run: python3 -B apple/scripts/release.py "$DESTINATION" --upload-only
+        run: python3 -B apple/scripts/release.py testflight --upload-only
 
   testflight-verify:
     name: Verify TestFlight processing
     needs: [verify, testflight]
     if: >-
       github.event_name == 'workflow_dispatch' && github.repository == 'oines/orbipin' &&
-      github.ref == 'refs/heads/main' && (inputs.destination == 'internal' || inputs.destination == 'testflight')
+      github.ref == 'refs/heads/main' && inputs.destination == 'testflight'
     runs-on: ubuntu-24.04
     environment: testflight
     timeout-minutes: 35
@@ -92,13 +91,12 @@ jobs:
           persist-credentials: false
       - name: Wait for Apple processing and internal group assignment
         env:
-          DESTINATION: ${{ inputs.destination }}
           VERSION: ${{ inputs.version }}
           BUILD: ${{ inputs.build }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
-        run: python3 -B apple/scripts/release.py "$DESTINATION" --wait-only
+        run: python3 -B apple/scripts/release.py testflight --wait-only
 
   beta:
     if: >-

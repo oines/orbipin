@@ -28,9 +28,10 @@ def main(argv=None):
     parser.add_argument("version", help="marketing version, e.g. 1.0")
     parser.add_argument("build", help="new build number")
     parser.add_argument("--team-id", default=os.getenv("ORBIPIN_APPLE_TEAM_ID"))
-    parser.add_argument("--upload", action="store_true", help="upload to App Store Connect (internal TestFlight by default)")
-    parser.add_argument("--app-store", action="store_true",
-                        help="with --upload, allow later App Review submission without submitting or inviting testers")
+    parser.add_argument("--upload", action="store_true",
+                        help="upload to TestFlight with eligibility for external testing and App Review")
+    # Keep older --upload --app-store commands working. All uploads are eligible.
+    parser.add_argument("--app-store", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     require(not args.app_store or args.upload, "--app-store requires --upload")
     validate(args.version, args.build)
@@ -58,7 +59,7 @@ def main(argv=None):
             require((symbols / Path(bundle).stem).is_file(), f"Missing debug symbols for {bundle}")
         print(f"Archived {archive}", flush=True)
         if args.upload:
-            command = export_args(archive, directory, args.team_id, internal_only=not args.app_store)
+            command = export_args(archive, directory, args.team_id)
             subprocess.run([*command, "-allowProvisioningUpdates"], cwd=APPLE, check=True)
 
 

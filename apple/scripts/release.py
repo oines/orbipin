@@ -22,6 +22,7 @@ APP = "com.orbipin.app"
 WIDGET = APP + ".widgets"
 INTERNAL_GROUP = "OrbiPin Internal"
 EXTERNAL_GROUP = "Public Beta"
+REQUIRED_AUDIENCE = "APP_STORE_ELIGIBLE"
 EXPIRY_WARNING_DAYS = 30
 
 
@@ -171,12 +172,12 @@ def archive_args(archive, directory, team, version, build):
             f"MARKETING_VERSION={version}", f"CURRENT_PROJECT_VERSION={build}", f"DEVELOPMENT_TEAM={team}")
 
 
-def export_args(archive, directory, team, *, internal_only=True, profiles=None):
+def export_args(archive, directory, team, *, profiles=None):
     options = directory / "ExportOptions.plist"
     settings = {
         "method": "app-store-connect", "destination": "upload", "teamID": team,
         "manageAppVersionAndBuildNumber": False, "uploadSymbols": True,
-        "testFlightInternalTestingOnly": internal_only, "signingStyle": "automatic",
+        "testFlightInternalTestingOnly": False, "signingStyle": "automatic",
     }
     if profiles is not None:
         settings.update(signingStyle="manual", signingCertificate="Apple Distribution",
@@ -186,7 +187,7 @@ def export_args(archive, directory, team, *, internal_only=True, profiles=None):
             "-exportPath", directory / "export")
 
 
-def upload(directory, version, build, api_key, issuer, p8, *, internal_only):
+def upload(directory, version, build, api_key, issuer, p8):
     certificate, password = decode("IOS_DISTRIBUTION_P12_BASE64"), setting("IOS_DISTRIBUTION_PASSWORD")
     app, extension = decode("IOS_APP_PROFILE_BASE64"), decode("IOS_WIDGETS_PROFILE_BASE64")
     archive = directory / "OrbiPin.xcarchive"
@@ -202,8 +203,7 @@ def upload(directory, version, build, api_key, issuer, p8, *, internal_only):
             f"ORBIPIN_APP_PROFILE={app_id}", f"ORBIPIN_WIDGET_PROFILE={widget_id}")
         check_archive(archive, version, build)
         print("Uploading archive to App Store Connect", flush=True)
-        run(*export_args(archive, directory, team, internal_only=internal_only,
-                         profiles={APP: app_id, WIDGET: widget_id}),
+        run(*export_args(archive, directory, team, profiles={APP: app_id, WIDGET: widget_id}),
             "-authenticationKeyPath", p8, "-authenticationKeyIssuerID", issuer, "-authenticationKeyID", api_key)
     print("Upload accepted by App Store Connect.", flush=True)
 
@@ -293,11 +293,15 @@ def apple_api(api_key, issuer, p8):
     return request
 
 
-def deliver(request, version, build, publish, *, internal_only, rerun, phase="all", poll_interval=15):
+def require_eligible(target, version, build):
+    audience = target["attributes"].get("buildAudienceType")
+    require(audience == REQUIRED_AUDIENCE,
+            f"OrbiPin {version} ({build}) audience is {audience}, expected {REQUIRED_AUDIENCE}")
+
+
+def deliver(request, version, build, publish, *, rerun, phase="all", poll_interval=15):
     require(phase in ("all", "upload", "wait"), "Unexpected delivery phase")
     label = f"OrbiPin {version} ({build})"
-    audience = "INTERNAL_ONLY" if internal_only else "APP_STORE_ELIGIBLE"
-    kind = "internal testing" if internal_only else "TestFlight"
     apps = request("GET", "apps", filters={"bundleId": APP})
     require(len(apps) == 1, "Expected one OrbiPin app in App Store Connect")
     app_id = apps[0]["id"]
@@ -320,7 +324,7 @@ def deliver(request, version, build, publish, *, internal_only, rerun, phase="al
             require(rerun, f"{label} already exists. Check the build number before starting a new run.")
             print(f"{label} already exists in App Store Connect; skipping upload on rerun.", flush=True)
         else:
-            print(f"Publishing {label} for {kind}", flush=True)
+            print(f"Publishing {label} for TestFlight", flush=True)
             publish()
         if phase == "upload":
             return
@@ -337,12 +341,11 @@ def deliver(request, version, build, publish, *, internal_only, rerun, phase="al
             require(not attrs.get("expired"), f"{label} has expired")
             waiting = "Apple to finish processing"
             if state == "VALID":
-                actual = attrs.get("buildAudienceType")
-                require(actual == audience, f"{label} audience is {actual}, expected {audience}")
+                require_eligible(target, version, build)
                 # The Developer key can filter builds by group but cannot list groups on a build.
                 assigned = request("GET", "builds", filters=filters | {"betaGroups": internal[0]})
                 if any(item["id"] == target["id"] for item in assigned):
-                    print(f"{label} is valid ({audience}) and assigned to {INTERNAL_GROUP}.", flush=True)
+                    print(f"{label} is valid ({REQUIRED_AUDIENCE}) and assigned to {INTERNAL_GROUP}.", flush=True)
                     return
                 waiting = f"assignment to {INTERNAL_GROUP}"
         print(f"{label} is waiting for {waiting}.", flush=True)
@@ -370,10 +373,12 @@ def promote_beta(request, version, build, group_name, notes=None):
 
     filters = {
         "app": app_id, "version": build, "processingState": "VALID", "expired": "false",
-        "buildAudienceType": "APP_STORE_ELIGIBLE",
+        "buildAudienceType": REQUIRED_AUDIENCE,
         "preReleaseVersion.version": version, "preReleaseVersion.platform": "IOS",
     }
-    build_id = one("builds", **filters)["id"]
+    target = one("builds", **filters)
+    require_eligible(target, version, build)
+    build_id = target["id"]
 
     cleaned = {locale: text.strip() for locale, text in (notes or {}).items() if text and text.strip()}
     if cleaned:
@@ -426,8 +431,9 @@ def submit(request, version, build):
     require(release["attributes"]["releaseType"] == "MANUAL",
             "Choose manual release in App Store Connect before submitting for review")
     target = one("builds", app=app_id, version=build, processingState="VALID", expired="false",
-                 buildAudienceType="APP_STORE_ELIGIBLE",
+                 buildAudienceType=REQUIRED_AUDIENCE,
                  **{"preReleaseVersion.version": version, "preReleaseVersion.platform": "IOS"})
+    require_eligible(target, version, build)
     # Never submit an unrelated draft or silently replace a manually selected build.
     selected = request("GET", f"appStoreVersions/{release['id']}/relationships/build")
     if selected:
@@ -456,9 +462,9 @@ def main(destination, phase="all"):
             and os.environ.get("GITHUB_REPOSITORY") == "oines/orbipin"
             and os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch",
             "Requires a manual dispatch on oines/orbipin main")
-    require(destination in ("internal", "testflight", "beta", "appstore"), "Unexpected release destination")
-    require(phase == "all" or destination in ("internal", "testflight"), "Unexpected phase flag")
-    if destination in ("internal", "testflight"):
+    require(destination in ("testflight", "beta", "appstore"), "Unexpected release destination")
+    require(phase == "all" or destination == "testflight", "Unexpected phase flag")
+    if destination == "testflight":
         version = os.environ.pop("VERSION", "").strip() or project_version()
         build = setting("BUILD")
     else:
@@ -473,11 +479,9 @@ def main(destination, phase="all"):
         p8 = directory / f"AuthKey_{key}.p8"
         p8.write_bytes(decode("ASC_KEY_P8_BASE64"))
         api = apple_api(key, issuer, p8)
-        if destination in ("internal", "testflight"):
-            internal_only = destination == "internal"
+        if destination == "testflight":
             deliver(api, version, build,
-                    lambda: upload(directory, version, build, key, issuer, p8, internal_only=internal_only),
-                    internal_only=internal_only,
+                    lambda: upload(directory, version, build, key, issuer, p8),
                     rerun=int(os.environ.get("GITHUB_RUN_ATTEMPT", "1")) > 1,
                     phase=phase)
         elif destination == "beta":

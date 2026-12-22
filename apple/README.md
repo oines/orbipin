@@ -79,7 +79,7 @@ App、小组件和实时活动按钮都以原始 `surfaceId` 和 `actionId` 提�
 
 ## 发布到 TestFlight
 
-请先在 App Store Connect 核对最新构建号。1.0 (1) 已经用于内部测试，同一版本请使用新的构建号。[内测专用包](https://developer.apple.com/help/app-store-connect/test-a-beta-version/add-internal-testers/)只能分配给内部测试组。要邀请外部用户或提交 App Review，需重新上传一个普通 TestFlight 构建，不能把内测包直接转为正式版。
+所有上传都必须保留外测资格（`APP_STORE_ELIGIBLE`），包括只发内测的版本。先分发给 `OrbiPin Internal`，需要外测时再将同一构建加入外部组。请先在 App Store Connect 核对最新构建号，上传时使用新号码。
 
 第一次上传使用 iOS 26.2 SDK，Apple 已给出升级提醒。按 [Apple 提交要求](https://developer.apple.com/app-store/submitting/)，2027 年 4 月起上传的 iOS 构建需要 iOS 27 或更新的 SDK。请在此之前升级本机和 CI 使用的 Xcode，用 `xcrun --sdk iphoneos --show-sdk-version` 核对。最低支持系统仍为 iOS 17。
 
@@ -92,9 +92,9 @@ export ORBIPIN_APPLE_TEAM_ID='<你的开发团队 ID>'
 python3 -B apple/scripts/local_release.py 1.0 2 --upload
 ```
 
-`--upload` 会在归档后上传内测专用包及调试符号。加上 `--app-store` 会上传可供后续提审的普通 TestFlight 构建，不会提交审核或发布。省略 `--upload` 只生成本机归档。前两个参数分别是版本号和构建号。脚本不会自动改号，并校验主 App、小组件的标识、版本和 dSYM。归档与调试符号留在 `~/Library/Developer/Xcode/Archives/日期/`，可通过 Xcode → Window → Organizer 找到。
+`--upload` 会在归档后上传可转外测的标准 TestFlight 构建及调试符号，不会自动邀请外部用户或提交审核。省略 `--upload` 只生成本机归档。前两个参数分别是版本号和构建号。脚本不会自动改号，并校验主 App、小组件的标识、版本和 dSYM。归档与调试符号留在 `~/Library/Developer/Xcode/Archives/日期/`，可通过 Xcode → Window → Organizer 找到。
 
-脚本拒绝覆盖已有归档，并检查本机其他日期的同版本、同构建号记录。其他机器和 CI 上的上传记录仍以 App Store Connect 为准。若已经归档或上传中断，先查 Apple 的处理状态。确认未收到时，可从 Organizer 选择对应归档，用 TestFlight Internal Only 重试。
+脚本拒绝覆盖已有归档，并检查本机其他日期的同版本、同构建号记录。其他机器和 CI 上的上传记录仍以 App Store Connect 为准。若已经归档或上传中断，先查 Apple 的处理状态。确认未收到时，可从 Organizer 选择对应归档，用 App Store Connect 分发方式重试，切勿选择 [TestFlight Internal Only](https://developer.apple.com/help/app-store-connect/test-a-beta-version/add-internal-testers/)。
 
 ### GitHub Actions 自动测试与手动发布
 
@@ -103,8 +103,8 @@ python3 -B apple/scripts/local_release.py 1.0 2 --upload
 只有在 `oines/orbipin` 的 `main` 手动运行 [iOS release](../.github/workflows/apple-release.yml) 才能通过 GitHub Actions 上传或晋升构建。
 
 - 手动上传会先对所选提交执行密钥扫描、Apple 测试和发布工具检查。无需等待服务端构建或部署。版本号留空时读取 `project.yml` 的 `MARKETING_VERSION`。构建号需显式填写，并先在 App Store Connect 核实该号尚未使用。
-- 选择常规 TestFlight 构建（`APP_STORE_ELIGIBLE`）后，初始只分发给 `OrbiPin Internal` 内部组。该组须在 App Store Connect 中启用自动分发。真机验证通过后，可手动将同一构建晋升到公测组或正式提审，无需重打包。
-- 两种上传方式都会在打包前校验证书与描述文件的有效期。已过期时立即停止，剩余不足 30 天时在 GitHub Actions 发出警告。归档上传在 Apple Silicon macOS 上完成，随后的 Apple 处理与内部组分配轮询移交 Linux Runner 执行。
+- 上传后会校验构建具备外测资格（`APP_STORE_ELIGIBLE`）且已分发给 `OrbiPin Internal` 内部组。该组须在 App Store Connect 中启用自动分发。真机验证通过后，可手动将同一构建晋升到公测组或正式提审，无需重打包。
+- 工作流在打包前校验证书与描述文件的有效期。已过期时立即停止，剩余不足 30 天时在 GitHub Actions 发出警告。归档上传在 Apple Silicon macOS 上完成，随后的 Apple 处理与内部组分配轮询移交 Linux Runner 执行。
 - Apple 处理超过 30 分钟时，先看 App Store Connect 的上传状态。已出现在构建列表的同号构建可以在原 iOS release 运行中选择 **Re-run failed jobs**，仅重跑 Linux 轮询检查，不会重新占用 macOS 打包或再次上传。被 Apple 判为无效的包需要修复后重新构建。
 - `testflight` 环境只接受 `main` 分支，无需人工批准。`appstore` 单独保留必选审核人，外测晋升（`beta`）与正式提审（`appstore`）均走 `appstore` 环境。合入前请检查工作流、Xcode 工程与构建脚本的改动。
 
@@ -133,9 +133,8 @@ python3 -B apple/scripts/local_release.py 1.0 2 --upload
 | `testflight`（默认） | `testflight` | 上传可供内测、外测或后续提审的常规构建，并验证进入 `OrbiPin Internal`。版本号留空时默认读取 `project.yml`。不自动邀请外部用户或提审 |
 | `beta` | `appstore` | 选择已验证通过的同一构建，更新中英文测试说明（可选），加入外部测试组（默认 `Public Beta`）并按需提交 Beta App Review，不重打包 |
 | `appstore` | `appstore` | 选择已上传、可提审且完成测试的同一构建，提交 App Review，不重打包 |
-| `internal` | `testflight` | 上传内测专用包（`INTERNAL_ONLY`），仅限内部 TestFlight 测试组，不可转为外测或正式版 |
 
-`testflight` 和 `internal` 两个上传选项都在一次性 macOS Runner 的临时钥匙串中导入签名身份，校验证书与描述文件有效期后归档主 App 和小组件，直接[上传 App Store Connect](https://developer.apple.com/help/app-store-connect/manage-builds/upload-builds/) 并轮询校验处理结果。签名包不发布为 GitHub 制品。首次外测前，请先在 App Store Connect 填写 TestFlight 测试信息、审核联系人并创建外部测试组（公开链接在首次 Beta App 审核通过后开启）。
+`testflight` 在一次性 macOS Runner 的临时钥匙串中导入签名身份，校验证书与描述文件有效期后归档主 App 和小组件，直接[上传 App Store Connect](https://developer.apple.com/help/app-store-connect/manage-builds/upload-builds/) 并轮询校验处理结果。签名包不发布为 GitHub 制品。首次外测前，请先在 App Store Connect 填写 TestFlight 测试信息、审核联系人并创建外部测试组（公开链接在首次 Beta App 审核通过后开启）。
 
 ### 正式提审
 
