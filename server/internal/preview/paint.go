@@ -126,6 +126,12 @@ func (p *painter) leaf(img *image.RGBA, b *box, outer, r image.Rectangle) {
 	case "divider":
 		pill(img, r, 0, muted)
 		return
+	case "canvas", "path":
+		if a, ok := n["opacity"].(float64); ok {
+			ink = opacity(ink, a)
+		}
+		paintCanvas(img, n, r, ink)
+		return
 	case "shape":
 		radius := map[string]int{"none": 0, "small": 8, "medium": 16, "large": 28, "full": 800}[str(n, "cornerRadius")]
 		switch n["kind"] {

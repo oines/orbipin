@@ -83,4 +83,22 @@ For a cloud program, use `orbipin-preview --manifest manifest.json --fixture clo
 
 To inspect static View v3 JSON, pass `{"version":3,"root":{"type":"text","text":"Hello"}}` as a JSON file or on stdin with `-`. Existing v2 documents and automation previews still use the original command.
 
-The offline painter approximates Apple layout and typography. Detail shows a representative viewport. It cannot exercise native gestures, animations, permissions, keyboard, real clocks, routes or device authorization. Some charts, gradients, text formatting and form controls are simplified. Maps, remote images and drawings may be placeholders. Check the actual app for these cases. Never treat PNG generation as proof of live interaction.
+## Canvas and Path
+
+The PNG renderer draws both `Canvas(commands)` and `Path(commands)`. Give each drawing a height and use `.color(...)` for its fill and stroke. Stack multiple drawings in a `ZStack` for different colors.
+
+```js
+function render(ctx) {
+  return Canvas([
+    {op:"move",x:0,y:0.75},
+    {op:"curve",x1:0.3,y1:0,x2:0.7,y2:0,x:1,y:0.75},
+    {op:"stroke",width:2},
+    {op:"ellipse",x:0.44,y:0.58,width:0.12,height:0.24},
+    {op:"fill"}
+  ]).height(50).color({light:"#087858",dark:"#57E2AF"})
+}
+```
+
+Use `move` and `line` with `x,y`. A cubic `curve` adds two controls `x1,y1` and `x2,y2`. Both `rect` and `ellipse` take the top left `x,y` and relative `width,height`. Coordinates run from 0 at the top left to 1 at the bottom right. Drawing outside the frame is clipped. `close` joins a subpath to its start. Each `fill` or `stroke` paints the current path and clears it. Stroke width is in points, clamped to 0.1–32. An unpainted final path gets a 1-point stroke. Keep each drawing within 512 commands and each layout within 2048 chart points and commands combined.
+
+The offline painter approximates Apple layout and typography. Detail shows a representative viewport. It cannot exercise native gestures, animations, permissions, keyboard, real clocks, routes or device authorization. Some charts, gradients, text formatting and form controls are simplified. Curve smoothing and thin strokes can differ from SwiftUI. Maps and remote images may be placeholders. Check the actual app for these cases. Never treat PNG generation as proof of live interaction.

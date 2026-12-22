@@ -89,6 +89,9 @@ func (p *painter) measure(n Node, width int) *box {
 	case "divider":
 		b.flexX = true
 		b.h = 2
+	case "canvas", "path":
+		b.flexX = true
+		b.h = 2 * 72
 	case "progress", "gauge", "sparkline":
 		b.flexX = true
 		b.h = 12
@@ -176,8 +179,13 @@ func (p *painter) place(img *image.RGBA, b *box, r image.Rectangle) {
 		return
 	}
 	canvas := img.SubImage(r).(*image.RGBA)
-	if color := p.inkValue(b.n["background"]); color != "" {
-		pill(canvas, r, 2*number(b.n, "cornerRadius", 0), p.ink(color))
+	if bg := b.n["background"]; bg != nil {
+		radius := 2 * number(b.n, "cornerRadius", 0)
+		if !p.gradient(canvas, r, radius, bg) {
+			if color := p.inkValue(bg); color != "" {
+				pill(canvas, r, radius, p.ink(color))
+			}
+		}
 	}
 	inner := r.Inset(b.pad)
 	if len(b.kids) == 0 {

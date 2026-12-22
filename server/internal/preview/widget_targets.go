@@ -206,6 +206,19 @@ func checkTree(root Node, detail bool, widget *core.WidgetInput) (Node, error) {
 				children = append(children, mapped)
 			}
 		}
+		// Hidden chart data and commands still count against the layout budget.
+		for _, key := range []string{"values", "commands"} {
+			if raw, exists := n[key]; exists {
+				items, ok := raw.([]any)
+				points += len(items)
+				if !ok || points > 2048 {
+					return nil, errors.New("expected arrays within the combined chart budget of 2048 points and drawing commands")
+				}
+				if key == "commands" && len(items) > 512 {
+					return nil, errors.New("expected up to 512 drawing commands per canvas or path")
+				}
+			}
+		}
 		if n["skeleton"] == true {
 			kind = "skeleton"
 		}
@@ -254,9 +267,8 @@ func checkTree(root Node, detail bool, widget *core.WidgetInput) (Node, error) {
 			out["type"] = "gauge"
 		case "line", "bar", "area", "pie", "heatmap":
 			values, ok := n["values"].([]any)
-			points += len(values)
-			if !ok || points > 2048 {
-				return nil, fmt.Errorf("invalid %s values or chart budget exceeded", kind)
+			if !ok {
+				return nil, fmt.Errorf("missing %s values", kind)
 			}
 			for _, raw := range values {
 				if value, ok := raw.(float64); !ok || math.Abs(value) > 1e100 {
@@ -273,8 +285,28 @@ func checkTree(root Node, detail bool, widget *core.WidgetInput) (Node, error) {
 				out["columns"] = float64(max(1, min(128, number(n, "columns", 14))))
 				out["gap"] = float64(number(n, "gap", 2))
 			}
-
-		case "shape", "skeleton", "loading", "canvas", "path", "map":
+		case "canvas", "path":
+			commands, ok := n["commands"].([]any)
+			if !ok {
+				return nil, fmt.Errorf("missing %s commands", kind)
+			}
+			for i, item := range commands {
+				cmd, _ := item.(Node)
+				switch str(cmd, "op") {
+				case "move", "line", "curve", "rect", "ellipse", "close", "fill", "stroke":
+				default:
+					return nil, fmt.Errorf("%s.commands[%d] requires a supported drawing op", kind, i)
+				}
+				for _, field := range []string{"x", "y", "x1", "y1", "x2", "y2", "width", "height"} {
+					if raw, exists := cmd[field]; exists {
+						if value, ok := raw.(float64); !ok || math.IsInf(value, 0) || math.IsNaN(value) {
+							return nil, fmt.Errorf("%s.commands[%d].%s must be a finite number", kind, i, field)
+						}
+					}
+				}
+			}
+			out["commands"] = commands
+		case "shape", "skeleton", "loading", "map":
 			out["type"] = "shape"
 			out["kind"] = str(n, "name")
 			if _, ok := frame["width"]; !ok {
@@ -287,13 +319,6 @@ func checkTree(root Node, detail bool, widget *core.WidgetInput) (Node, error) {
 				out["kind"] = "roundedRectangle"
 				out["color"] = "muted"
 				out["opacity"] = 0.2
-				if kind == "canvas" || kind == "path" {
-					values, ok := n["commands"].([]any)
-					points += len(values)
-					if !ok || points > 2048 {
-						return nil, errors.New("invalid drawing command budget")
-					}
-				}
 				out["approximation"] = kind + " uses a static placeholder"
 			}
 		case "menu", "stepper", "textfield", "texteditor", "securefield", "numberfield", "picker", "datepicker", "slider", "colorpicker", "segmentedcontrol", "calendar", "imagepicker":
