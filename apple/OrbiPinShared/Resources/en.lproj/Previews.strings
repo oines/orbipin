@@ -4,7 +4,7 @@
 "locations.activity" = "Live Activities and Dynamic Island";
 "resume" = "Resume display";
 "program.disabled" = "Automation disabled";
-"edit.prompt %@" = "Please edit my OrbiPin widget %@ and keep its data and links. I’d like to…";
+"edit.prompt %@" = "Read /api/v1/surfaces/%@ and edit this OrbiPin widget in place using View v2. Keep its data and links. I’d like to…";
 "delete" = "Delete Widget";
 "delete.title" = "Delete this widget?";
 "delete.note" = "This permanently deletes the widget from all devices.";

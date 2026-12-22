@@ -3,9 +3,30 @@ package api_test
 import (
 	"bytes"
 	"encoding/json"
-	"github.com/orbipin/orbipin/skills"
 	"testing"
+
+	"github.com/orbipin/orbipin/skills"
 )
+
+func TestDefaultSkillWidgetIsStandaloneViewV2(t *testing.T) {
+	e := newTestEnv(t)
+	token := e.newAgentToken("dashboard")
+	code, example := e.raw("GET", "/examples/next-class-v2.json", "", nil)
+	if code != 200 || !bytes.Contains([]byte(skills.Template), []byte("/examples/next-class-v2.json")) {
+		t.Fatal("default widget example missing from skill or public resources")
+	}
+	const path = "/api/v1/surfaces"
+	published := e.mustStatus(201, "POST", path, token, example)
+	id := published["id"].(string)
+	row := e.mustStatus(200, "GET", path+"/"+id, token, nil)
+	if row["programId"] != nil || row["localWidget"] != nil || row["view"].(map[string]any)["version"] != float64(2) {
+		t.Fatal("the default example should not require a program or a local script")
+	}
+	updated := e.mustStatus(200, "PUT", path+"/"+id, token, map[string]string{"title": "Schedule"})
+	if updated["id"] != id || updated["cardId"] != row["cardId"] || updated["title"] != "Schedule" {
+		t.Fatal("editing the v2 widget changed its identity")
+	}
+}
 
 func TestWidgetEditor(t *testing.T) {
 	e := newTestEnv(t)
@@ -17,7 +38,7 @@ func TestWidgetEditor(t *testing.T) {
 func testWidgetEditor(t *testing.T, e *testEnv, token, device, other string) {
 	t.Helper()
 	const path = "/api/v1/widgets"
-	for _, name := range []string{"widgets", "automations", "runtime", "requests", "ui", "preview", "live-activities", "notifications", "api"} {
+	for _, name := range []string{"widgets", "automations", "runtime", "requests", "ui", "local-ui", "preview", "live-activities", "notifications", "api"} {
 		code, data := e.raw("GET", "/references/"+name+".md", "", nil)
 		if code != 200 || len(data) == 0 || bytes.Contains(data, []byte(token)) {
 			t.Fatalf("missing or private %s", name)

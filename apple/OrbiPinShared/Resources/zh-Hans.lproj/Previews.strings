@@ -4,7 +4,7 @@
 "locations.activity" = "实时活动和灵动岛";
 "resume" = "恢复展示";
 "program.disabled" = "自动化已停用";
-"edit.prompt %@" = "请帮我修改 OrbiPin 小组件 %@，保留现有数据和关联。我希望……";
+"edit.prompt %@" = "请先读取 /api/v1/surfaces/%@，用 View v2 在原小组件上修改，保留现有数据和关联。我希望……";
 "delete" = "删除小组件";
 "delete.title" = "删除这个小组件？";
 "delete.note" = "这个小组件将从所有设备上永久删除。";

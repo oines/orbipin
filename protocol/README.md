@@ -22,7 +22,9 @@
 
 ## 独立小组件与设备请求
 
-管理和 Agent 令牌可以调用 [Widget API](../skills/references/widgets.md)。独立小组件保留原有 Surface 标识和桌面选择配置，新增可选 localWidget 字段。服务端同时给旧客户端保留 v2 的 view。新客户端执行脚本产生 [View v3](../skills/references/ui.md)，点击后只把本机状态存入 App Group。自动化可通过 orbipin.widget.update(key, data) 替换关联小组件的外部数据，不能读写设备的本机状态。
+[View v2](../skills/references/ui.md) 是正式支持的默认展示协议。固定内容直接用 `POST /api/v1/surfaces`，需要定时更新、Webhook 或云端按钮时由自动化发布 v2。
+
+本地 JavaScript 小组件属于实验性功能，默认不推荐。只有用户明确选择后才通过 [Widget API](../skills/references/widgets.md) 新建。已有小组件按原协议维护，保留 Surface 标识和桌面选择。服务端保留只读的 v2 回退视图。客户端执行脚本产生 [View v3](../skills/references/local-ui.md)，本机状态只存入 App Group。关联自动化可通过 `orbipin.widget.update(key, data)` 替换外部数据，不能读写设备的本机状态。
 
 [系统操作](../docs/system-apis.md)按 local、remote、最低系统版本和前台要求区分。远程调用一律走[设备请求](../docs/requests.md)。新设备通过原子领取避免重复执行。
 

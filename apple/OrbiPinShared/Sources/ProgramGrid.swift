@@ -100,7 +100,7 @@ extension Card {
         if primary.localWidget != nil {
             return previewText("edit.local \(primary.id)")
         }
-        return previewText("edit.prompt \(id)")
+        return previewText("edit.prompt \(primary.id)")
     }
 }
 

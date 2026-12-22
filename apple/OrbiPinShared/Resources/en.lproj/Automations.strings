@@ -87,5 +87,5 @@
 "linked" = "Linked Automation";
 "empty" = "No Automations";
 "add" = "Add Automation";
-"create.prompt" = "Please create an automation for me using OrbiPin. I’d like it to…";
+"create.prompt" = "Create an OrbiPin automation. If it needs a widget, use View v2 and show me a preview first. I’d like it to…";
 "permissions.secrets" = "Requested credentials";

@@ -40,14 +40,14 @@ export function content(lang) {
     ],
     setup:[
       [t('通过 TestFlight 安装','Install with TestFlight'),t('在 iPhone 上加入公测，安装 OrbiPin，使用 Apple 账号登录。','Join the beta on your iPhone, install OrbiPin and sign in with Apple.')],
-      [t('接入常用的 Agent','Connect your agent'),t('在「程序」页点 ＋ → 接入 Agent。核对权限后，把生成的私密指令发给你信任的 Agent。','In Programs, tap + → Connect an Agent. Review access and give the private prompt to an agent you trust.')],
-      [t('告诉它你想做什么','Describe what you want'),t('复制一条作品指令，也可以说出自己的想法。确认预览后，让 Agent 将程序添加到你的 OrbiPin。','Start with a gallery prompt or your own idea. Check the preview, then ask your agent to add the program to OrbiPin.')]
+      [t('接入常用的 Agent','Connect your agent'),t('在 OrbiPin 首页点 ＋ → 接入 Agent。核对权限后，把生成的私密指令发给你信任的 Agent。','On the OrbiPin home screen, tap + → Connect an Agent. Review access and give the private prompt to an agent you trust.')],
+      [t('告诉它你想做什么','Describe what you want'),t('复制一条作品指令，也可以说出自己的想法。确认预览后，让 Agent 把小组件添加到 OrbiPin。','Start with a gallery prompt or your own idea. Check the preview, then ask your agent to add the widget to OrbiPin.')]
     ],
     questions:[
       [t('哪些 Agent 可以接入？','Which agents work?'),t('选择能打开链接、读取指令并调用 HTTP 接口的 Agent，例如 Codex 或 Claude Code。只想先看图时，能运行本地命令的 Agent 就可以用示例数据生成预览。','Use an agent that can read a link and make HTTP requests, such as Codex or Claude Code. An agent that can run local commands can also preview a design with sample data before you connect.')],
-      [t('需要一直开着聊天窗口吗？','Do I need to keep the chat open?'),t('程序添加后会在 OrbiPin 云端运行。定时任务和 Webhook 可以在对话结束后继续更新卡片。小组件刷新与通知送达时间会受网络和 iOS 调度影响。','Once added, programs run in the OrbiPin cloud. Schedules and webhooks can update your cards after the chat ends. Timing depends on connectivity and iOS scheduling.')],
-      [t('没有 Agent，也能先试试吗？','Can I try it without an agent?'),t('可以。在登录页点「体验示例」预览布局。登录后，在「程序」页点 ＋ → 示例程序，即可添加专注计时、计数器或出门清单。','Yes. Tap Explore Examples on the welcome screen to preview layouts. Once signed in, choose Programs → + → Example Programs to try Focus timer, Counter or Before you go.')],
-      [t('怎样管理 Agent 的访问权限？','How do I manage access?'),t('接入的 Agent 可以读取和修改程序与卡片。日历、提醒事项、闹钟、计时器和位置请求由你在 iPhone 上逐次确认。你可以在「设置 → Agent」撤销访问，已部署的程序可单独停用。','Connected agents can read and edit programs and cards. You review each calendar, reminder, alarm, timer or location request on your iPhone. Revoke access in Settings → Agents. Already deployed programs can be paused separately.')]
+      [t('需要一直开着聊天窗口吗？','Do I need to keep the chat open?'),t('自动化在 OrbiPin 云端运行。定时任务和 Webhook 可以在对话结束后继续更新小组件。小组件刷新与通知送达时间会受网络和 iOS 调度影响。','Automations run in the OrbiPin cloud. Schedules and webhooks can update your widgets after the chat ends. Timing depends on connectivity and iOS scheduling.')],
+      [t('没有 Agent，也能先试试吗？','Can I try it without an agent?'),t('可以。在登录页点「体验示例」即可试用。登录后，在首页点 ＋ → 示例小组件，即可添加示例。','Yes. Tap Explore Examples on the welcome screen. After signing in, tap + → Example Widgets on the home screen to add one.')],
+      [t('怎样管理 Agent 的访问权限？','How do I manage access?'),t('接入的 Agent 可以读取和修改小组件与自动化。日历、提醒事项、闹钟、计时器和位置请求由你在 iPhone 上逐次确认。你可以在「设置 → Agent」撤销访问，已有自动化可单独停用。','Connected agents can read and edit widgets and automations. You review each calendar, reminder, alarm, timer or location request on your iPhone. Revoke access in Settings → Agents. Existing automations can be paused separately.')]
     ]
   }
 }

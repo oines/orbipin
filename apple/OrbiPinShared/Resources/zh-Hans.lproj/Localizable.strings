@@ -90,7 +90,7 @@
 "credentials.updated %@" = "更新于 %@";
 "links.supportShort" = "使用帮助";
 "agents.scope" = "Agent 可以查看你的小组件、自动化和运行记录，创建、修改或删除内容，并发送通知。它的服务商可能会处理这些数据。";
-"create.prompt" = "请用 OrbiPin 的 /api/v1/widgets 接口帮我创建一个小组件，先给我看样式预览。我的需求是……";
+"create.prompt" = "请用 OrbiPin 的 View v2 创建一个小组件，先给我看样式预览。我的需求是……";
 "cards.standalone" = "独立卡片";
 "request.review" = "有新的请求，轻点查看并处理。";
 "request.quick.timer" = "%@ 请求启动 %@ 秒计时器。";

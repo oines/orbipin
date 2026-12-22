@@ -1,0 +1,49 @@
+{
+  "key": "next-class",
+  "title": "下一节课",
+  "cardSymbol": "graduationcap.fill",
+  "presentations": ["widget"],
+  "view": {
+    "version": 2,
+    "data": {
+      "course": "Linux 操作系统",
+      "room": "综-606",
+      "start": "08:30",
+      "end": "10:00"
+    },
+    "root": {
+      "type": "vstack", "gap": 12,
+      "children": [
+        {"type": "text", "text": "下一节课", "style": "subheadline", "color": "muted"},
+        {"type": "text", "text": {"$ref": "course"}, "style": "title", "weight": "bold", "maxLines": 1},
+        {"type": "spacer"},
+        {"type": "hstack", "gap": 4, "children": [
+          {"type": "text", "text": {"$ref": "start"}, "style": "headline", "color": "brand"},
+          {"type": "text", "text": "–", "style": "headline", "color": "muted"},
+          {"type": "text", "text": {"$ref": "end"}, "style": "headline", "color": "brand"},
+          {"type": "spacer"},
+          {"type": "badge", "text": {"$ref": "room"}}
+        ]}
+      ]
+    },
+    "variants": {
+      "widgetSmall": {"type": "vstack", "gap": 8, "children": [
+        {"type": "text", "text": "下一节课", "style": "caption", "color": "muted"},
+        {"type": "text", "text": {"$ref": "course"}, "style": "headline", "maxLines": 2},
+        {"type": "spacer"},
+        {"type": "text", "text": {"$ref": "start"}, "style": "headline", "color": "brand"},
+        {"type": "text", "text": {"$ref": "room"}, "style": "footnote"}
+      ]},
+      "lockScreenCircular": {"type": "text", "text": {"$ref": "start"}, "style": "caption"},
+      "lockScreenRectangular": {"type": "vstack", "gap": 4, "children": [
+        {"type": "text", "text": {"$ref": "course"}, "style": "subheadline", "maxLines": 1},
+        {"type": "hstack", "children": [
+          {"type": "text", "text": {"$ref": "start"}, "style": "caption"},
+          {"type": "text", "text": {"$ref": "room"}, "style": "caption"}
+        ]}
+      ]},
+      "lockScreenInline": {"type": "text", "text": {"$ref": "course"}},
+      "menuBar": {"type": "text", "text": {"$ref": "start"}, "style": "caption"}
+    }
+  }
+}

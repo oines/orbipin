@@ -90,7 +90,7 @@
 "credentials.updated %@" = "Updated %@";
 "links.supportShort" = "Support";
 "agents.scope" = "An Agent can view widgets, automations, and run history, create, edit, or delete content, and send notifications. Its provider may process this data.";
-"create.prompt" = "Use the OrbiPin /api/v1/widgets API to create a widget and show me a preview first. I’d like it to…";
+"create.prompt" = "Create an OrbiPin widget using View v2 and show me a preview first. I’d like it to…";
 "cards.standalone" = "Standalone Cards";
 "request.review" = "Open OrbiPin to review a new request.";
 "request.quick.timer" = "%@ asks to start a timer for %@ seconds.";
