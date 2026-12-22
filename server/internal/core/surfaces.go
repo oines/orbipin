@@ -68,7 +68,7 @@ func parseExpiresAt(v *string, now int64) (*int64, error) {
 // without holding SQLite open across user code or HTTP. Empty owner is reserved
 // for the trusted management API, never a JS runtime.
 type surfaceReader interface {
-	GetSurface(string) (*model.Surface, error)
+	GetSurfaceForWriter(string, string) (*model.Surface, error)
 	FindSurface(*string, string) (*model.Surface, error)
 	ActiveSurfacesForProgram(string) ([]model.Surface, error)
 }
@@ -94,7 +94,7 @@ func (b *surfaceBatch) Get(id string) (*model.Surface, error) {
 		}
 		return &sf, nil
 	}
-	sf, err := b.data.GetSurface(id)
+	sf, err := b.data.GetSurfaceForWriter(id, b.owner)
 	if err != nil {
 		return nil, err
 	}
@@ -185,6 +185,9 @@ func (b *surfaceBatch) Update(id string, in model.SurfaceInput) (*model.Surface,
 }
 
 func (b *surfaceBatch) write(sf model.Surface, in model.SurfaceInput, publish bool) (*model.Surface, error) {
+	if sf.Removed {
+		return &sf, nil
+	}
 	now := b.now()
 	if sf.LocalWidget != nil {
 		return nil, apperr.Conflict("local_widget", "edit this widget through /widgets")
@@ -262,7 +265,7 @@ func (b *surfaceBatch) End(id string, view json.RawMessage) (*model.Surface, err
 	if sf.LocalWidget != nil {
 		return nil, apperr.Conflict("local_widget", "remove this widget through /widgets")
 	}
-	if sf.Status == "ended" {
+	if sf.Status == "ended" || sf.Removed {
 		return sf, nil
 	}
 	if len(view) > 0 {
@@ -323,6 +326,9 @@ func (s *Service) afterSurfaces(changes []store.SurfaceChange, jobID string) {
 	}
 	for _, ch := range changes {
 		sf := ch.Surface
+		if sf.Removed {
+			continue
+		}
 		kind := "surface.updated"
 		if ch.PreviousVersion == 0 {
 			kind = "surface.published"

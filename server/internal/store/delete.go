@@ -12,22 +12,56 @@ var ErrProgramCard = errors.New("card belongs to a program")
 // DeleteCard deletes every presentation of a standalone card. A program owns
 // its outputs, so an old client cannot accidentally delete a running program.
 func (s *Store) DeleteCard(id string) error {
+	return s.deleteCard(id, false)
+}
+
+// DeleteWidgetCard is an explicit user decision about one logical card.
+// It never changes the producer or its independent notifications.
+func (s *Store) DeleteWidgetCard(id string) error {
+	return s.deleteCard(id, true)
+}
+
+func (s *Store) deleteCard(id string, widget bool) error {
+	if id == "" {
+		return ErrCardNotFound
+	}
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	var count, owned int
-	if err := tx.QueryRow("SELECT count(*),count(program_id) FROM surfaces WHERE card_id=? AND status!='retiring'", id).Scan(&count, &owned); err != nil {
+	if widget {
+		// Old clients know only the presentation ID. Resolve it in the same
+		// account transaction as the removal and reject ambiguous identities.
+		var card sql.NullString
+		var matches int
+		if err := tx.QueryRow(`SELECT min(card_id),count(DISTINCT card_id) FROM surfaces
+			WHERE (card_id=? OR id=?) AND status NOT IN ('retiring','removed')`, id, id).Scan(&card, &matches); err != nil {
+			return err
+		}
+		if matches != 1 {
+			return ErrCardNotFound
+		}
+		if card.String == "" {
+			// Never group unrelated pre-card rows under the empty string.
+			if _, err := tx.Exec("UPDATE surfaces SET card_id=id WHERE id=? AND card_id=''", id); err != nil {
+				return err
+			}
+		} else {
+			id = card.String
+		}
+	}
+	var count, owned, producers int
+	if err := tx.QueryRow("SELECT count(*),count(program_id),count(DISTINCT program_id) FROM surfaces WHERE card_id=? AND status NOT IN ('retiring','removed')", id).Scan(&count, &owned, &producers); err != nil {
 		return err
 	}
 	if count == 0 {
 		return ErrCardNotFound
 	}
-	if owned > 0 {
+	if owned > 0 && (!widget || owned != count || producers != 1) {
 		return ErrProgramCard
 	}
-	if _, err := tx.eraseOutputs("card_id", id); err != nil {
+	if _, err := tx.eraseOutputs("card_id", id, owned > 0); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -46,7 +80,7 @@ func (s *Store) DeleteProgram(id string) (int, error) {
 	} else if err != nil {
 		return 0, err
 	}
-	count, err := tx.eraseOutputs("program_id", id)
+	count, err := tx.eraseOutputs("program_id", id, false)
 	if err != nil {
 		return 0, err
 	}
@@ -67,9 +101,10 @@ func (s *Store) DeleteProgram(id string) (int, error) {
 }
 
 // eraseOutputs accepts only a constant column from DeleteCard or DeleteProgram.
-// The existing APNs queue requires a surface FK. Only outstanding invalidations
-// need an anonymous routing record; no card content or restore path survives.
-func (tx *transaction) eraseOutputs(field, id string) (int, error) {
+// The APNs queue requires a surface FK until final invalidations are sent.
+// For a still-running producer keep only the identifiers needed to suppress
+// this card on subsequent publishes. Deleting the producer removes them too.
+func (tx *transaction) eraseOutputs(field, id string, suppress bool) (int, error) {
 	if field != "card_id" && field != "program_id" {
 		return 0, ErrCardNotFound
 	}
@@ -93,9 +128,19 @@ func (tx *transaction) eraseOutputs(field, id string) (int, error) {
 		return 0, err
 	}
 	now := model.NowMs()
-	for _, sf := range surfaces {
-		if _, err = tx.Exec("DELETE FROM card_preferences WHERE card_id=?", sf.CardID); err != nil {
+	if suppress {
+		if _, err = tx.Exec("INSERT INTO card_preferences(card_id,removed) VALUES(?,1) ON CONFLICT DO NOTHING", id); err != nil {
 			return 0, err
+		}
+		if _, err = tx.Exec(`UPDATE card_preferences SET removed=1,paused=0,locations='[]' WHERE card_id=?`, id); err != nil {
+			return 0, err
+		}
+	}
+	for _, sf := range surfaces {
+		if !suppress {
+			if _, err = tx.Exec("DELETE FROM card_preferences WHERE card_id=?", sf.CardID); err != nil {
+				return 0, err
+			}
 		}
 		if _, err = tx.Exec("DELETE FROM delivery_queue WHERE surface_id=?", sf.ID); err != nil {
 			return 0, err
@@ -116,13 +161,19 @@ func (tx *transaction) eraseOutputs(field, id string) (int, error) {
 				return 0, err
 			}
 		}
-		if _, err = tx.Exec(`UPDATE surfaces SET program_id=NULL,key=NULL,local_widget='',card_id='',card_key='',card_title='',card_symbol='',
-   title='',view='{"version":2,"root":{"type":"spacer"}}',presentations='[]',status='retiring',
+		disposition := "program_id=NULL,key=NULL,card_id='',card_key='',status='retiring'"
+		if suppress {
+			disposition = "status='removed'"
+		}
+		if _, err = tx.Exec(`UPDATE surfaces SET `+disposition+`,local_widget='',card_title='',card_symbol='',
+   title='',view='{"version":2,"root":{"type":"spacer"}}',presentations='[]',
    version=version+1,ended_at=?,updated_at=?,expires_at=NULL WHERE id=?`, now, now, sf.ID); err != nil {
 			return 0, err
 		}
-		if err = tx.clearRetired(sf.ID); err != nil {
-			return 0, err
+		if !suppress {
+			if err = tx.clearRetired(sf.ID); err != nil {
+				return 0, err
+			}
 		}
 	}
 	return len(surfaces), nil

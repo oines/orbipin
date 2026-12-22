@@ -68,7 +68,9 @@ func (emptyPreview) ProgramSecret(string, string, string) (string, bool, error) 
 	return "mock-credential", true, nil
 }
 func (emptyPreview) BeginExternalWrite(model.Job, string) error { return nil }
-func (emptyPreview) GetSurface(string) (*model.Surface, error)  { return nil, store.ErrSurfaceNotFound }
+func (emptyPreview) GetSurfaceForWriter(string, string) (*model.Surface, error) {
+	return nil, store.ErrSurfaceNotFound
+}
 func (p emptyPreview) FindSurface(owner *string, key string) (*model.Surface, error) {
 	if owner != nil {
 		return nil, nil

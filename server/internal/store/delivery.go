@@ -82,7 +82,7 @@ func (s *Store) RecordDelivery(deviceID, surfaceID string, cycle int, kind, toke
 	// Notifications have no surface. Widget and Live Activity receipts must
 	// still belong to a visible database row when their APNs call completes.
 	_, err := s.db.Exec(`INSERT INTO delivery_logs(id,device_id,surface_id,cycle,kind,token_suffix,status,error,payload_bytes,created_at)
- SELECT ?,?,?,?,?,?,?,?,?,? WHERE ? OR EXISTS (SELECT 1 FROM surfaces WHERE id=? AND status!='retiring')`,
+ SELECT ?,?,?,?,?,?,?,?,?,? WHERE ? OR EXISTS (SELECT 1 FROM surfaces WHERE id=? AND status NOT IN ('retiring','removed'))`,
 		NewID("dlv"), deviceID, surfaceID, cycle, kind, tokenSuffix(token), status, msg, size, model.NowMs(),
 		kind == "notification" && surfaceID == "", surfaceID)
 	return err

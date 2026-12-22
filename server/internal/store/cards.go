@@ -102,7 +102,7 @@ func (s *Store) SetCardPreferences(id string, in model.CardPatch) error {
 	}
 	defer tx.Rollback()
 	var exists bool
-	if err = tx.QueryRow("SELECT EXISTS(SELECT 1 FROM surfaces WHERE card_id=?)", id).Scan(&exists); err != nil {
+	if err = tx.QueryRow("SELECT EXISTS(SELECT 1 FROM surfaces WHERE card_id=? AND status NOT IN ('removed','retiring'))", id).Scan(&exists); err != nil {
 		return err
 	}
 	if !exists {

@@ -3,6 +3,7 @@ package api
 import (
 	"net/http"
 
+	"github.com/orbipin/orbipin/server/internal/apperr"
 	"github.com/orbipin/orbipin/server/internal/core"
 	"github.com/orbipin/orbipin/server/internal/model"
 )
@@ -35,7 +36,15 @@ func (srv *Server) handleAction(w http.ResponseWriter, r *http.Request, a *authI
 func (srv *Server) handleCard(w http.ResponseWriter, r *http.Request, a *authInfo) {
 	var body model.CardPatch
 	if r.Method == http.MethodDelete {
-		if err := srv.svc.DeleteCard(r.PathValue("id")); err != nil {
+		remove := srv.svc.DeleteCard
+		if scope, present := r.URL.Query()["scope"]; present {
+			if len(scope) != 1 || scope[0] != "widget" {
+				srv.writeErr(w, apperr.BadRequest("invalid_scope", "expected scope=widget"))
+				return
+			}
+			remove = srv.svc.DeleteWidgetCard
+		}
+		if err := remove(r.PathValue("id")); err != nil {
 			srv.writeErr(w, err)
 			return
 		}

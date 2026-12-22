@@ -83,7 +83,7 @@ func (h *programHost) SurfaceGet(id string) (any, error) {
 		}
 		return nil, err
 	}
-	if sf == nil || sf.ProgramID == nil || *sf.ProgramID != h.job.ProgramID {
+	if sf == nil || sf.Removed || sf.ProgramID == nil || *sf.ProgramID != h.job.ProgramID {
 		return nil, nil
 	}
 	return surfaceToMap(sf)

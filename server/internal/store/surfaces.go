@@ -25,6 +25,7 @@ func scanSurface(row rowScanner) (*model.Surface, error) {
 	if pid.Valid {
 		sf.ProgramID = &pid.String
 	}
+	sf.Removed = sf.Status == "removed"
 	if key.Valid {
 		sf.Key = &key.String
 	}
@@ -50,7 +51,14 @@ func scanSurface(row rowScanner) (*model.Surface, error) {
 }
 
 func (s *Store) GetSurface(id string) (*model.Surface, error) {
-	sf, err := scanSurface(s.db.QueryRow(`SELECT `+surfaceCols+` FROM surfaces WHERE id = ? AND status!='retiring'`, id))
+	return s.GetSurfaceForWriter(id, "")
+}
+
+// A producer may still update an ID cached in its own script state. Let it
+// recognize its empty tombstone without exposing it through the read APIs.
+func (s *Store) GetSurfaceForWriter(id, owner string) (*model.Surface, error) {
+	sf, err := scanSurface(s.db.QueryRow(`SELECT `+surfaceCols+` FROM surfaces WHERE id = ? AND status!='retiring'
+		AND (status!='removed' OR program_id=?)`, id, owner))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrSurfaceNotFound
 	}
@@ -65,7 +73,7 @@ func (s *Store) ListSurfacesFiltered(status, cardID, programID string, limit int
 	if limit <= 0 || limit > 500 {
 		limit = 200
 	}
-	q := `SELECT ` + surfaceCols + ` FROM surfaces WHERE status!='retiring'`
+	q := `SELECT ` + surfaceCols + ` FROM surfaces WHERE status NOT IN ('retiring','removed')`
 	args := []any{}
 	if status != "" {
 		q += ` AND status = ?`
@@ -214,6 +222,36 @@ func optionalTime(iso string) any {
 }
 
 func ApplySurfaces(tx *transaction, changes []SurfaceChange) error {
+	if len(changes) == 0 {
+		return nil
+	}
+	// A deletion can race a running job, or a later run can publish a new
+	// presentation with the deleted cardKey. Drop just that output before
+	// checking quotas or optimistic versions so unrelated work can commit.
+	var visible []SurfaceChange
+	for i, change := range changes {
+		sf := change.Surface
+		if sf.ProgramID != nil {
+			var removed bool
+			if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM surfaces WHERE status='removed' AND program_id=?
+				AND (id=? OR card_id=? OR key=?))`, sf.ProgramID, sf.ID, sf.CardID, sf.Key).Scan(&removed); err != nil {
+				return err
+			}
+			if removed {
+				changes[i].Surface.Removed = true
+				if visible == nil {
+					visible = append(make([]SurfaceChange, 0, len(changes)), changes[:i]...)
+				}
+				continue
+			}
+		}
+		if visible != nil {
+			visible = append(visible, change)
+		}
+	}
+	if visible != nil {
+		changes = visible
+	}
 	if len(changes) == 0 {
 		return nil
 	}

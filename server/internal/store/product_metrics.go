@@ -12,7 +12,7 @@ import (
 func (tx *transaction) observeOutput(job model.Job, changes []SurfaceChange) error {
 	output := false
 	for _, c := range changes {
-		if c.Surface.Status == "active" {
+		if c.Surface.Status == "active" && !c.Surface.Removed {
 			output = true
 			break
 		}

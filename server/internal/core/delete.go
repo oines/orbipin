@@ -8,7 +8,14 @@ import (
 )
 
 func (s *Service) DeleteCard(id string) error {
-	err := s.Store.DeleteCard(id)
+	return s.cardDeleted(s.Store.DeleteCard(id))
+}
+
+func (s *Service) DeleteWidgetCard(id string) error {
+	return s.cardDeleted(s.Store.DeleteWidgetCard(id))
+}
+
+func (s *Service) cardDeleted(err error) error {
 	switch {
 	case errors.Is(err, store.ErrProgramCard):
 		return apperr.Conflict("program_card", "manage this card through its program")

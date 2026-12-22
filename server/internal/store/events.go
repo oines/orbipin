@@ -32,7 +32,7 @@ func (s *Store) InsertEvent(e *model.Event) error {
 		args = append(args, *e.ProgramID)
 	}
 	if e.SurfaceID != nil {
-		query += " AND EXISTS (SELECT 1 FROM surfaces WHERE id=? AND status!='retiring')"
+		query += " AND EXISTS (SELECT 1 FROM surfaces WHERE id=? AND status NOT IN ('retiring','removed'))"
 		args = append(args, *e.SurfaceID)
 	}
 	result, err := s.db.Exec(query, args...)
