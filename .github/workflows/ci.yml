@@ -67,7 +67,7 @@ jobs:
           }
           go=$(changed .github/workflows/ci.yml .github/workflows/deploy.yml go.mod go.sum Makefile server skills protocol examples deploy)
           tooling=$(changed .github/workflows/ci.yml .github/workflows/apple-checks.yml .github/workflows/apple-release.yml apple protocol)
-          apple=$(changed .github/workflows/apple-checks.yml apple protocol skills/ui.js skills/widget.js ':(exclude)apple/scripts' ':(exclude)apple/store' \
+          apple=$(changed .github/workflows/apple-checks.yml apple protocol skills/ui.js skills/widget.js server/internal/model/SystemCapabilities.json ':(exclude)apple/scripts' ':(exclude)apple/store' \
             ':(glob,exclude)apple/**/*.md' ':(glob,exclude)protocol/**/*.md')
           # main has a separate Apple checks workflow. A slow simulator must
           # never hold the ordered production queue for a later server push.

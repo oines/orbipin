@@ -8,7 +8,7 @@ import (
 )
 
 func TestSystemCapabilityBundleTracksCatalog(t *testing.T) {
-	got, err := os.ReadFile("../../../apple/OrbiPinApp/Resources/SystemCapabilities.json")
+	got, err := os.ReadFile("SystemCapabilities.json")
 	if err != nil {
 		t.Fatal(err)
 	}

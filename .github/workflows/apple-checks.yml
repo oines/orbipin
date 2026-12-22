@@ -11,6 +11,7 @@ on:
       - 'protocol/**'
       - 'skills/ui.js'
       - 'skills/widget.js'
+      - 'server/internal/model/SystemCapabilities.json'
       - '!apple/scripts/**'
       - '!apple/store/**'
       - '!apple/**/*.md'

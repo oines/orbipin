@@ -14,7 +14,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	if err = os.WriteFile("../../../apple/OrbiPinApp/Resources/SystemCapabilities.json", append(data, '\n'), 0644); err != nil {
+	if err = os.WriteFile("SystemCapabilities.json", append(data, '\n'), 0644); err != nil {
 		log.Fatal(err)
 	}
 }
