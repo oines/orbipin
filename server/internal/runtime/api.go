@@ -28,6 +28,18 @@ func buildAPI(ctx context.Context, host Host) map[string]any {
 		}),
 		"state":   stateAPI(host),
 		"surface": surfaceAPI(host),
+		"widget": map[string]any{"update": moejs.NativeFunc(func(r *moejs.Realm, _ moejs.Value, args []moejs.Value) (moejs.Value, error) {
+			key, err := argString(r, args, 0)
+			if err != nil {
+				return moejs.Undefined(), err
+			}
+			data, err := argMap(r, args, 1, "widget.update")
+			if err != nil {
+				return moejs.Undefined(), err
+			}
+			res, err := host.SurfaceUpdate(key, map[string]any{"widgetData": data})
+			return toJS(r, res, err)
+		})},
 		"request": moejs.NativeFunc(func(r *moejs.Realm, _ moejs.Value, args []moejs.Value) (moejs.Value, error) {
 			if len(args) != 1 {
 				return moejs.Undefined(), errors.New("request requires one object argument")

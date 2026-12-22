@@ -126,6 +126,9 @@ func (s *Service) SetDeviceAdmin(id string, admin bool) (*model.Device, error) {
 	if err := s.Store.SetDeviceAdmin(id, admin); err != nil {
 		return nil, deviceAccessError(err)
 	}
+	if !admin {
+		s.RequestsChanged()
+	}
 	return s.refreshDevice(id)
 }
 
@@ -133,6 +136,7 @@ func (s *Service) RevokeDevice(id string) error {
 	if err := s.Store.RevokeDevice(id); err != nil {
 		return deviceAccessError(err)
 	}
+	s.RequestsChanged()
 	_, err := s.refreshDevice(id)
 	return err
 }
@@ -158,6 +162,7 @@ func (s *Service) RegisterPushToken(id, kind, token string) error {
 		return err
 	}
 	s.RecordDeviceEvent("device.token_updated", id, map[string]any{"kind": kind})
+	s.RequestsChanged()
 	_, err := s.refreshDevice(id)
 	return err
 }

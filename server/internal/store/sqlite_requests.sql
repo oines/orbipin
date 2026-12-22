@@ -32,3 +32,25 @@ CREATE TABLE IF NOT EXISTS apple_requests (
 CREATE INDEX IF NOT EXISTS request_inbox ON apple_requests(device_id,status);
 CREATE INDEX IF NOT EXISTS request_program ON apple_requests(program_id);
 CREATE INDEX IF NOT EXISTS request_agent ON apple_requests(agent_id);
+
+CREATE TABLE IF NOT EXISTS request_targets (
+    request_id text NOT NULL REFERENCES apple_requests ON DELETE CASCADE,
+    device_id text NOT NULL REFERENCES devices ON DELETE CASCADE,
+    route_hash text NOT NULL,
+    attempts integer NOT NULL DEFAULT 0,
+    due integer,
+    PRIMARY KEY (request_id,device_id)
+);
+CREATE INDEX IF NOT EXISTS request_target_device ON request_targets(device_id,request_id);
+CREATE TABLE IF NOT EXISTS request_quick (
+    device_id text NOT NULL,
+    kind text NOT NULL,
+    PRIMARY KEY (device_id,kind),
+    FOREIGN KEY (device_id,kind) REFERENCES request_devices ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS request_references (
+    request_id text NOT NULL REFERENCES apple_requests ON DELETE CASCADE,
+    ref_hash text NOT NULL,
+    PRIMARY KEY (request_id,ref_hash)
+);
+CREATE INDEX IF NOT EXISTS request_ref_lookup ON request_references(ref_hash);

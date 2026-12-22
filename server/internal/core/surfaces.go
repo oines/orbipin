@@ -89,6 +89,9 @@ func (b *surfaceBatch) Changes() []store.SurfaceChange { return b.changes }
 func (b *surfaceBatch) Get(id string) (*model.Surface, error) {
 	if i, ok := b.staged[id]; ok {
 		sf := b.changes[i].Surface
+		if b.owner != "" && sf.LocalWidget != nil {
+			return nil, store.ErrSurfaceNotFound
+		}
 		return &sf, nil
 	}
 	sf, err := b.data.GetSurface(id)
@@ -113,7 +116,7 @@ func (b *surfaceBatch) List() ([]model.Surface, error) {
 		}
 	}
 	for _, c := range b.changes {
-		if c.Surface.Status == "active" {
+		if c.Surface.Status == "active" && c.Surface.LocalWidget == nil {
 			out = append(out, c.Surface)
 		}
 	}
@@ -150,7 +153,7 @@ func (b *surfaceBatch) Publish(in model.SurfaceInput) (*model.Surface, error) {
 		}
 		key = &k
 		for _, c := range b.changes {
-			if c.Surface.Key != nil && *c.Surface.Key == k {
+			if c.Surface.LocalWidget == nil && c.Surface.Key != nil && *c.Surface.Key == k {
 				sf := c.Surface
 				existing = &sf
 				break
@@ -183,6 +186,9 @@ func (b *surfaceBatch) Update(id string, in model.SurfaceInput) (*model.Surface,
 
 func (b *surfaceBatch) write(sf model.Surface, in model.SurfaceInput, publish bool) (*model.Surface, error) {
 	now := b.now()
+	if sf.LocalWidget != nil {
+		return nil, apperr.Conflict("local_widget", "edit this widget through /widgets")
+	}
 	if in.Title != nil {
 		sf.Title = strings.TrimSpace(*in.Title)
 	}
@@ -252,6 +258,9 @@ func (b *surfaceBatch) End(id string, view json.RawMessage) (*model.Surface, err
 	sf, err := b.Get(id)
 	if err != nil {
 		return nil, err
+	}
+	if sf.LocalWidget != nil {
+		return nil, apperr.Conflict("local_widget", "remove this widget through /widgets")
 	}
 	if sf.Status == "ended" {
 		return sf, nil

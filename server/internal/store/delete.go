@@ -50,6 +50,9 @@ func (s *Store) DeleteProgram(id string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	if err := tx.unlinkWidgets(id); err != nil {
+		return 0, err
+	}
 	// Keep only an opaque job counter until the hourly quota window closes.
 	for _, q := range []string{
 		"UPDATE notification_outbox SET due=NULL,title='',body='',tap_url='',tap_trigger='',tap_params='',tap_state='',device_id=NULL,route_hash='',key_hash='',version_id='' WHERE program_id=?",
@@ -113,7 +116,7 @@ func (tx *transaction) eraseOutputs(field, id string) (int, error) {
 				return 0, err
 			}
 		}
-		if _, err = tx.Exec(`UPDATE surfaces SET program_id=NULL,key=NULL,card_id='',card_key='',card_title='',card_symbol='',
+		if _, err = tx.Exec(`UPDATE surfaces SET program_id=NULL,key=NULL,local_widget='',card_id='',card_key='',card_title='',card_symbol='',
    title='',view='{"version":2,"root":{"type":"spacer"}}',presentations='[]',status='retiring',
    version=version+1,ended_at=?,updated_at=?,expires_at=NULL WHERE id=?`, now, now, sf.ID); err != nil {
 			return 0, err
@@ -135,4 +138,32 @@ func (tx *transaction) clearRetired(id string) error {
 		return err
 	}
 	return nil
+}
+
+func (tx *transaction) unlinkWidgets(id string) error {
+	rows, err := tx.Query("SELECT " + surfaceCols + " FROM surfaces WHERE local_widget<>'' AND status='active'")
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var changes []SurfaceChange
+	for rows.Next() {
+		sf, e := scanSurface(rows)
+		if e != nil {
+			return e
+		}
+		if sf.LocalWidget != nil && sf.LocalWidget.AutomationID == id {
+			sf.LocalWidget.AutomationID = ""
+			sf.Version++
+			sf.UpdatedAt = model.FormatMs(model.NowMs())
+			changes = append(changes, SurfaceChange{Surface: *sf, PreviousVersion: sf.Version - 1})
+		}
+	}
+	if err = rows.Err(); err != nil {
+		return err
+	}
+	if err = rows.Close(); err != nil {
+		return err
+	}
+	return ApplySurfaces(tx, changes)
 }

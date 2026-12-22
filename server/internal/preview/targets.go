@@ -23,6 +23,9 @@ type Target struct {
 }
 
 func Targets(sf model.Surface) ([]Target, error) {
+	if IsWidgetView(sf.View) {
+		return widgetTargets(sf)
+	}
 	// Bound depth, node count and data types before walking any draft.
 	prepared, err := view.Prepare(sf.View)
 	if err != nil {

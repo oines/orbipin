@@ -13,11 +13,17 @@ import (
 // Both the public reference and input validation use this catalog. A client
 // advertises only those operations it can actually present on this OS.
 type DeviceOperation struct {
-	Group    string            `json:"group"`
-	Params   map[string]string `json:"params"`
-	Required []string          `json:"required,omitempty"`
-	Batch    bool              `json:"batch"`
-	Notes    string            `json:"notes,omitempty"`
+	Group       string            `json:"group"`
+	Params      map[string]string `json:"params"`
+	Required    []string          `json:"required,omitempty"`
+	Batch       bool              `json:"batch"`
+	Notes       string            `json:"notes,omitempty"`
+	Remote      bool              `json:"remote"`
+	Local       bool              `json:"local"`
+	Foreground  bool              `json:"foreground"`
+	Permission  string            `json:"permission,omitempty"`
+	MinIOS      string            `json:"minIOS"`
+	Unavailable string            `json:"unavailable,omitempty"`
 }
 
 var DeviceOperations = deviceOperations()
@@ -30,7 +36,14 @@ func deviceOperations() map[string]DeviceOperation {
 		case "reminder", "alarm", "timer":
 			group += "s"
 		}
-		op := DeviceOperation{Group: group, Params: map[string]string{}, Batch: batch, Notes: notes}
+		op := DeviceOperation{Group: group, Params: map[string]string{}, Batch: batch, Notes: notes,
+			Local: true, Remote: true, Permission: group, MinIOS: "17"}
+		if group == "alarms" || group == "timers" {
+			op.Permission, op.MinIOS = "alarms", "26"
+		}
+		if group == "location" {
+			op.Foreground = true
+		}
 		for _, key := range strings.Fields(required + " " + optional) {
 			op.Params[key] = fieldType(key)
 		}
@@ -67,7 +80,7 @@ func deviceOperations() map[string]DeviceOperation {
 	for _, operation := range []string{"pause", "resume", "cancel", "stop"} {
 		add("timer."+operation, "id", "", true, "Requires a compatible current timer state. Stop dismisses an alert.")
 	}
-	add("location.get", "", "", false, "One precise fix. Returns latitude, longitude, horizontalAccuracy (meters), timestamp. No tracking.")
+	add("location.get", "", "", false, "One precise fix. Returns latitude, longitude, horizontalAccuracy (meters), timestamp. Remote sharing requires map review and may also include placemark (address components) and mapSnapshot (mimeType, width, height, base64). No tracking.")
 	return out
 }
 

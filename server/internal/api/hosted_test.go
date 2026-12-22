@@ -91,6 +91,7 @@ func TestHostedAccounts(t *testing.T) {
 	}
 	created := makeAgent(manager)
 	agent := created["token"].(string)
+	testWidgetEditor(t, e, agent, widget, other)
 	const download = "/api/v1/tools/preview"
 	catalog := e.mustStatus(200, "GET", download, agent, nil)["platforms"].(map[string]any)
 	tool := catalog["darwin-arm64"].(map[string]any)
@@ -178,7 +179,7 @@ func TestHostedAccounts(t *testing.T) {
 // has no push provider or device route, so no network notification can escape.
 func testSkillNotification(t *testing.T, e *testEnv, token string) {
 	t.Helper()
-	_, doc := e.raw("GET", "/api/v1/skill/private", token, nil)
+	_, doc := e.raw("GET", "/references/notifications.md", "", nil)
 	_, example, _ := strings.Cut(string(doc), "### Notifications")
 	_, js, _ := strings.Cut(example, "```js\n")
 	source, _, ok := strings.Cut(js, "\n```")

@@ -68,6 +68,7 @@ func (h *Hosted) routes() {
 	m.HandleFunc("GET /privacy", publicPage("privacy", "隐私政策", "Privacy Policy"))
 	m.HandleFunc("GET /support", publicPage("support", "使用帮助", "Support"))
 	m.HandleFunc("GET /api/v1/health", h.handleHealth)
+	registerResources(m)
 	m.HandleFunc("GET /skill.md", h.handleSkill)
 	m.HandleFunc("GET /SKILL.md", h.handleSkill)
 	m.HandleFunc("GET /api/v1/skill", h.handleSkillJSON)
@@ -110,6 +111,10 @@ func (h *Hosted) routes() {
 	m.HandleFunc("PATCH /api/v1/cards/{id}", h.auth(adminOrDevice, (*Server).handleCard))
 	m.HandleFunc("DELETE /api/v1/cards/{id}", h.auth(adminOrDevice, (*Server).handleCard))
 
+	for _, route := range []string{"GET /api/v1/widgets", "POST /api/v1/widgets", "GET /api/v1/widgets/{id}", "PUT /api/v1/widgets/{id}", "DELETE /api/v1/widgets/{id}"} {
+		m.HandleFunc(route, h.auth(agentOrAdmin, (*Server).handleWidgets))
+	}
+	m.HandleFunc("PUT /api/v1/widgets/{id}/data", h.auth(agentOrAdmin, (*Server).handleWidgetData))
 	m.HandleFunc("GET /api/v1/surfaces", h.auth(agentOrAdmin, (*Server).handleListSurfaces))
 	m.HandleFunc("POST /api/v1/surfaces", h.auth(agentOrAdmin, (*Server).handlePublishSurface))
 	m.HandleFunc("GET /api/v1/surfaces/{id}", h.auth(agentOrAdmin, (*Server).handleGetSurface))

@@ -9,9 +9,13 @@ import (
 	"github.com/orbipin/orbipin/server/internal/model"
 )
 
-const requestTarget = `r.device_id=? AND EXISTS (SELECT 1 FROM devices d
-	JOIN request_devices c ON c.device_id=d.id AND c.protocol=1
-	WHERE d.id=r.device_id AND c.kind=r.kind AND ` + requestPhone + `)`
+// Every read checks the current manager, capability and immutable recipient
+// snapshot. As soon as a decision wins, only that installation can retry or
+// see the receipt. A pre-v2 request has only its original recipient.
+const requestTarget = `EXISTS (SELECT 1 FROM devices d JOIN request_devices c ON c.device_id=d.id
+    WHERE d.id=? AND c.protocol IN (1,2) AND c.kind=r.kind AND ` + requestPhone + `
+    AND (r.device_id=d.id OR (r.status='pending' AND EXISTS(
+        SELECT 1 FROM request_targets t WHERE t.request_id=r.id AND t.device_id=d.id))))`
 
 func (s *Store) ListDeviceRequests(deviceID string) ([]model.Request, error) {
 	rows, err := s.db.Query(requestSelect+requestTarget+` AND r.status='pending' AND r.expires_at>? ORDER BY q.created_at,r.id`, deviceID, model.NowMs())
@@ -46,7 +50,7 @@ func (s *Store) ClaimRequest(deviceID, id, claimID string) (*model.Request, erro
 	}
 	return s.withRequest(requestTarget, deviceID, id, func(tx *transaction, r *requestRecord, now int64) error {
 		hash := HashToken(claimID)
-		if r.Status == "executing" && r.claim == hash {
+		if r.Status == "executing" && r.device == deviceID && r.claim == hash {
 			return nil
 		}
 		if r.Status != "pending" {
@@ -55,7 +59,10 @@ func (s *Store) ClaimRequest(deviceID, id, claimID string) (*model.Request, erro
 		r.Status = "executing"
 		r.expires = now + requestExecution.Milliseconds()
 		r.ExpiresAt = model.FormatMs(r.expires)
-		if _, err := tx.Exec(`UPDATE apple_requests SET status='executing',claim_hash=?,route_hash='',expires_at=? WHERE id=?`, hash, r.expires, id); err != nil {
+		if _, err := tx.Exec(`UPDATE apple_requests SET device_id=?,status='executing',claim_hash=?,route_hash='',expires_at=? WHERE id=?`, deviceID, hash, r.expires, id); err != nil {
+			return err
+		}
+		if _, err := tx.Exec("DELETE FROM request_targets WHERE request_id=?", id); err != nil {
 			return err
 		}
 		_, err := tx.Exec("UPDATE request_work SET due=? WHERE id=?", r.expires, id)
@@ -101,6 +108,7 @@ func (s *Store) FinishRequest(deviceID, id, claimID string, result model.Request
 		if r.Status != "pending" && r.Status != "executing" {
 			return ErrRequestConflict
 		}
+		r.device = deviceID
 		return s.finishRequest(tx, r, result, now)
 	})
 }
@@ -158,7 +166,13 @@ func (s *Store) finishRequest(tx *transaction, r *requestRecord, result model.Re
 	if err != nil {
 		return err
 	}
-	if _, err := tx.Exec(`UPDATE apple_requests SET status=?,result=?,route_hash='' WHERE id=?`, result.Status, sealed, r.ID); err != nil {
+	if _, err := tx.Exec("DELETE FROM request_targets WHERE request_id=?", r.ID); err != nil {
+		return err
+	}
+	if err := tx.indexRequestResult(r, result); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE apple_requests SET device_id=?,status=?,result=?,route_hash='' WHERE id=?`, r.device, result.Status, sealed, r.ID); err != nil {
 		return err
 	}
 	r.Status, r.Result = result.Status, &result
@@ -222,6 +236,6 @@ func (s *Store) invalidateDeviceRequests(tx *transaction, device string) error {
 		return err
 	}
 	_, err := tx.Exec(`UPDATE request_work SET due=0 WHERE id IN
-		(SELECT id FROM apple_requests WHERE device_id=? AND status IN ('pending','executing'))`, device)
+		(SELECT id FROM apple_requests r WHERE (device_id=? OR EXISTS(SELECT 1 FROM request_targets t WHERE t.request_id=r.id AND t.device_id=?)) AND status IN ('pending','executing'))`, device, device)
 	return err
 }

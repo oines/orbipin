@@ -14,10 +14,11 @@ import (
 // Actions ----------------------------------------------------------------------
 
 type ActionRequest struct {
-	SurfaceID string            `json:"surfaceId"`
-	ActionID  string            `json:"actionId"`
-	Params    map[string]string `json:"params"`
-	RequestID string            `json:"requestId"`
+	WidgetVersion int               `json:"widgetVersion,omitempty"`
+	SurfaceID     string            `json:"surfaceId"`
+	ActionID      string            `json:"actionId"`
+	Params        map[string]string `json:"params"`
+	RequestID     string            `json:"requestId"`
 }
 
 func (s *Service) SubmitAction(deviceID string, req ActionRequest) (model.Event, []string, bool, error) {
@@ -41,6 +42,17 @@ func (s *Service) SubmitAction(deviceID string, req ActionRequest) (model.Event,
 	if err != nil {
 		return model.Event{}, nil, false, err
 	}
+	// An independent widget can signal only its linked writer. Old taps
+	// must never be delivered to a newly linked automation.
+	target := sf.ProgramID
+	if w := sf.LocalWidget; w != nil {
+		if req.WidgetVersion != sf.Version || w.AutomationID == "" || (&WidgetInput{LocalWidgetDefinition: *w}).RequiresOfflineWidget() {
+			return model.Event{}, nil, false, apperr.Conflict("widget_changed", "refresh widget before sending a cloud action")
+		}
+		target = &w.AutomationID
+	} else if req.WidgetVersion != 0 {
+		return model.Event{}, nil, false, apperr.Conflict("widget_changed", "widget is unavailable")
+	}
 	var origin *string
 	if deviceID != "" {
 		origin = &deviceID
@@ -53,17 +65,20 @@ func (s *Service) SubmitAction(deviceID string, req ActionRequest) (model.Event,
 		requestID = requestID[:120]
 	}
 	evt := s.recordEvent(model.Event{
-		Type: "action.received", Level: "info", ProgramID: sf.ProgramID, SurfaceID: &sf.ID, DeviceID: origin,
+		Type: "action.received", Level: "info", ProgramID: target, SurfaceID: &sf.ID, DeviceID: origin,
 		Message: req.ActionID,
 		Data: mustJSON(map[string]any{
 			"actionId": req.ActionID, "params": req.Params, "requestId": requestID,
 		}),
 	})
 	var batch []store.EnqueueJobData
-	if sf.ProgramID != nil {
-		triggers, err := s.Store.ActionTriggers(sf.ProgramID, req.ActionID)
+	if target != nil {
+		triggers, err := s.Store.ActionTriggers(target, req.ActionID)
 		if err != nil {
 			return evt, nil, false, err
+		}
+		if sf.LocalWidget != nil && len(triggers) == 0 {
+			return evt, nil, false, apperr.Conflict("action_unavailable", "no enabled automation trigger for this action")
 		}
 		for _, t := range triggers {
 			payload := mustJSON(map[string]any{
@@ -72,7 +87,7 @@ func (s *Service) SubmitAction(deviceID string, req ActionRequest) (model.Event,
 			})
 			triggerID := t.ID
 			batch = append(batch, store.EnqueueJobData{
-				ProgramID:      *sf.ProgramID,
+				ProgramID:      *target,
 				TriggerID:      &triggerID,
 				Kind:           "action",
 				Payload:        payload,

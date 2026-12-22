@@ -53,6 +53,14 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("release.py testflight --upload-only", RELEASE)
         self.assertIn("release.py testflight --wait-only", RELEASE)
 
+    def test_local_testflight_verification_does_not_upload(self):
+        self.assertIn("      verify_only:", RELEASE)
+        self.assertIn("!inputs.verify_only", RELEASE.split("\n  testflight:", 1)[1].split("\n  testflight-verify:",1)[0])
+        verifier = RELEASE.split("\n  testflight-verify:", 1)[1].split("\n  beta:",1)[0]
+        self.assertIn("inputs.verify_only || needs.testflight.result == 'success'", verifier)
+        self.assertIn("inputs.destination == 'testflight'", verifier)
+        self.assertNotIn("IOS_DISTRIBUTION", verifier)
+
     def test_scope_of_each_push_and_manual_upload(self):
         script = block_after("- id: paths")
         with tempfile.TemporaryDirectory() as temp:

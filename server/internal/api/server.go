@@ -86,6 +86,7 @@ func (srv *Server) routes() {
 	m.HandleFunc("GET /api/v1/health", srv.handleHealth)
 	m.HandleFunc("GET /s/{key}/SKILL.md", srv.handlePrivateSkill)
 	m.HandleFunc("/s/", func(w http.ResponseWriter, r *http.Request) { http.NotFound(w, r) })
+	registerResources(m)
 	m.HandleFunc("GET /skill.md", srv.handleSkill)
 	m.HandleFunc("GET /SKILL.md", srv.handleSkill)
 	m.HandleFunc("GET /api/v1/skill", srv.handleSkillJSON)
@@ -117,6 +118,10 @@ func (srv *Server) routes() {
 		m.HandleFunc(method+" /api/v1/cards/{id}", srv.auth([]string{"admin", "device"}, srv.handleCard))
 	}
 
+	for _, route := range []string{"GET /api/v1/widgets", "POST /api/v1/widgets", "GET /api/v1/widgets/{id}", "PUT /api/v1/widgets/{id}", "DELETE /api/v1/widgets/{id}"} {
+		m.HandleFunc(route, srv.auth(agentOrAdmin, srv.handleWidgets))
+	}
+	m.HandleFunc("PUT /api/v1/widgets/{id}/data", srv.auth(agentOrAdmin, srv.handleWidgetData))
 	m.HandleFunc("GET /api/v1/surfaces", srv.auth(agentOrAdmin, srv.handleListSurfaces))
 	m.HandleFunc("POST /api/v1/surfaces", srv.auth(agentOrAdmin, srv.handlePublishSurface))
 	m.HandleFunc("GET /api/v1/surfaces/{id}", srv.auth(agentOrAdmin, srv.handleGetSurface))

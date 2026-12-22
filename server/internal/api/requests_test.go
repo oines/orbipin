@@ -161,4 +161,27 @@ func TestHostedDeviceRequests(t *testing.T) {
 	if _, raw := e.raw("GET", base+"/events", other, nil); strings.Contains(string(raw), "private-device-result") {
 		t.Fatal("shared log contained request data")
 	}
+	// Only remote operations may create requests, including after the
+	// system catalog starts advertising local capabilities.
+	local := e.mustStatus(200, "GET", caps+"/device", agent, nil)
+	if local["request"] != nil || local["operations"].(map[string]any)["device.info"].(map[string]any)["available"] != false {
+		t.Fatal("advertised local API as remote")
+	}
+	e.mustStatus(400, "POST", requests, agent, map[string]any{"type": "device.info", "reason": "x", "key": "local"})
+	for _, auth := range []string{manager, otherPhone} {
+		e.mustStatus(204, "POST", device+"/register", auth, map[string]any{"version": 2, "kinds": []string{"timer.start"}, "quick": []string{"timer.start"}})
+	}
+	input["key"] = "multi"
+	shared := e.mustStatus(202, "POST", requests, agent, input)["id"].(string)
+	for _, auth := range []string{manager, otherPhone} {
+		if e.mustStatus(200, "GET", device+"/"+shared, auth, nil)["id"] != shared {
+			t.Fatal("different request IDs")
+		}
+	}
+	e.mustStatus(200, "POST", device+"/"+shared+"/result", otherPhone, map[string]any{"status": "rejected"})
+	e.mustStatus(404, "POST", device+"/"+shared+"/claim", manager, map[string]any{"claimId": uuid.NewString()})
+	if e.mustStatus(200, "GET", requests+"/"+shared, agent, nil)["status"] != "rejected" {
+		t.Fatal("rejection lost")
+	}
+
 }

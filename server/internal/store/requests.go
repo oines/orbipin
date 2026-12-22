@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -14,7 +15,8 @@ import (
 var (
 	ErrRequestUnavailable = errors.New("request unavailable")
 	ErrRequestConflict    = errors.New("request has changed or the key was reused with different input")
-	ErrRequestDevice      = errors.New("no compatible iPhone has registered for this action")
+	ErrRequestDevice      = errors.New("no compatible device has registered for this action")
+	ErrRequestReference   = errors.New("confirm object IDs on the originating device before using them together")
 	ErrRequestLimit       = errors.New("request limit reached")
 )
 
@@ -27,11 +29,11 @@ const (
 
 // Capabilities belong to a specific signed-in installation. Neither older
 // phones with an APNs token nor credentials shared with widgets qualify.
-const requestPhone = `d.platform='ios' AND d.revoked_at IS NULL AND d.is_admin=1
+const requestPhone = `d.platform IN ('ios','ipados') AND d.revoked_at IS NULL AND d.is_admin=1
 	AND EXISTS (SELECT 1 FROM tokens m WHERE m.device_id=d.id AND m.kind='manager' AND m.revoked_at IS NULL)`
 
-func (s *Store) RegisterRequestDevice(deviceID string, version int, kinds []string) error {
-	if version != 1 || len(kinds) > 128 {
+func (s *Store) RegisterRequestDevice(deviceID string, version int, kinds []string, quick ...string) error {
+	if (version != 1 && version != 2) || len(kinds) > 128 || len(quick) > 4 || (version == 1 && len(quick) > 0) {
 		return ErrRequestDevice
 	}
 	tx, err := s.db.Begin()
@@ -40,7 +42,7 @@ func (s *Store) RegisterRequestDevice(deviceID string, version int, kinds []stri
 	}
 	defer tx.Rollback()
 	var active bool
-	if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM devices d WHERE d.id=? AND "+requestPhone+")", deviceID).Scan(&active); err != nil {
+	if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM devices d WHERE d.id=? AND (d.platform='ios' OR ?=2) AND "+requestPhone+")", deviceID, version).Scan(&active); err != nil {
 		return err
 	}
 	if !active {
@@ -58,11 +60,19 @@ func (s *Store) RegisterRequestDevice(deviceID string, version int, kinds []stri
 			return err
 		}
 	}
-	// Dropping an action from a registered phone must not leave the user
-	// waiting for a request the downgraded app cannot present.
+	for _, kind := range quick {
+		if !slices.Contains(kinds, kind) || !model.QuickRequestKind(kind) {
+			return ErrRequestDevice
+		}
+		if _, err := tx.Exec("INSERT INTO request_quick(device_id,kind) VALUES(?,?) ON CONFLICT DO NOTHING", deviceID, kind); err != nil {
+			return err
+		}
+	}
+	// Reevaluate the remaining recipients if the app no longer supports an operation.
 	if _, err := tx.Exec(`UPDATE request_work SET due=0 WHERE id IN (
-		SELECT r.id FROM apple_requests r WHERE r.device_id=? AND r.status='pending'
-		AND NOT EXISTS (SELECT 1 FROM request_devices c WHERE c.device_id=r.device_id AND c.kind=r.kind))`, deviceID); err != nil {
+		SELECT r.id FROM apple_requests r WHERE (r.device_id=? OR EXISTS
+        (SELECT 1 FROM request_targets t WHERE t.request_id=r.id AND t.device_id=?))
+        AND r.status='pending' AND NOT EXISTS (SELECT 1 FROM request_devices c WHERE c.device_id=? AND c.kind=r.kind))`, deviceID, deviceID, deviceID); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -70,7 +80,7 @@ func (s *Store) RegisterRequestDevice(deviceID string, version int, kinds []stri
 
 func (s *Store) RequestCapabilities() ([]string, error) {
 	rows, err := s.db.Query(`SELECT DISTINCT c.kind FROM request_devices c JOIN devices d ON d.id=c.device_id
-		WHERE c.protocol=1 AND ` + requestPhone + ` ORDER BY c.kind`)
+		WHERE c.protocol IN (1,2) AND ` + requestPhone + ` ORDER BY c.kind`)
 	if err != nil {
 		return nil, err
 	}
@@ -98,12 +108,12 @@ func (s *Store) requestSeal(id, field string, raw []byte) (string, error) {
 
 type requestRecord struct {
 	model.Request
-	device, claim, program, version string
-	expires, created                int64
+	device, claim, program, version, agent string
+	expires, created                       int64
 }
 
 const requestSelect = `SELECT r.id, r.input, r.result, r.status, r.claim_hash, r.device_id,
-	coalesce(r.program_id,''), r.version_id, q.created_at, r.expires_at,
+	coalesce(r.program_id,''), r.version_id, coalesce(r.agent_id,''), q.created_at, r.expires_at,
 	coalesce(a.name,p.name,''), coalesce(p.metadata,'{}')
 	FROM apple_requests r JOIN request_work q ON q.id=r.id
 	LEFT JOIN tokens a ON a.id=r.agent_id AND a.kind='agent' AND a.revoked_at IS NULL
@@ -114,7 +124,7 @@ const requestSelect = `SELECT r.id, r.input, r.result, r.status, r.claim_hash, r
 func (s *Store) scanRequest(row rowScanner) (*requestRecord, error) {
 	r := &requestRecord{}
 	var input, result, metadata string
-	err := row.Scan(&r.ID, &input, &result, &r.Status, &r.claim, &r.device, &r.program, &r.version, &r.created, &r.expires, &r.Source, &metadata)
+	err := row.Scan(&r.ID, &input, &result, &r.Status, &r.claim, &r.device, &r.program, &r.version, &r.agent, &r.created, &r.expires, &r.Source, &metadata)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrRequestUnavailable
 	}
@@ -187,7 +197,7 @@ func (s *Store) queueProgramRequests(tx *transaction, job model.Job, version str
 }
 
 // The account writer lock serializes quota, idempotency and route selection.
-// A later retry never targets a second phone or extends the original deadline.
+// Retrying a key never changes the original target set or deadline.
 func (s *Store) insertRequest(tx *transaction, agent string, job model.Job, version string, input model.RequestInput) (*requestRecord, error) {
 	if err := input.Normalize(); err != nil {
 		return nil, err
@@ -226,33 +236,93 @@ func (s *Store) insertRequest(tx *transaction, agent string, job model.Job, vers
 	if pending >= requestPendingLimit || hour >= requestHourLimit {
 		return nil, ErrRequestLimit
 	}
-	var device, token string
-	err = tx.QueryRow(`SELECT d.id,d.app_push_token FROM request_devices c JOIN devices d ON d.id=c.device_id
-		WHERE c.protocol=1 AND c.kind=? AND `+requestPhone+`
-		ORDER BY CASE WHEN d.last_seen_at>c.registered_at THEN d.last_seen_at ELSE c.registered_at END DESC,
-			c.registered_at DESC, d.created_at DESC, d.id LIMIT 1`, input.Type).Scan(&device, &token)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, ErrRequestDevice
-	}
+	devices, err := tx.requestRecipients(input, agent, version)
 	if err != nil {
 		return nil, err
 	}
 	id := uuid.NewString()
 	expires := now + int64(input.TTLSeconds)*1000
-	due, route := expires, ""
-	if token != "" {
-		due, route = now, HashToken(strings.ToLower(token))
-	}
 	sealed, err := s.requestSeal(id, "input", raw)
 	if err != nil {
 		return nil, err
 	}
+	due := expires
+	if slices.ContainsFunc(devices, func(d requestRecipient) bool { return d.route != "" }) {
+		due = now
+	}
 	if _, err = tx.Exec("INSERT INTO request_work(id,created_at,due) VALUES(?,?,?)", id, now, due); err != nil {
 		return nil, err
 	}
+	// device_id is the legacy recipient until an authenticated device claims
+	// or rejects. After that it permanently identifies the decision maker.
 	if _, err = tx.Exec(`INSERT INTO apple_requests(id,agent_id,program_id,version_id,device_id,kind,key_hash,route_hash,input,expires_at)
-		VALUES(?,nullif(?,''),nullif(?,''),?,?,?,?,?,?,?)`, id, agent, job.ProgramID, version, device, input.Type, key, route, sealed, expires); err != nil {
+        VALUES(?,nullif(?,''),nullif(?,''),?,?,?,?,'',?,?)`, id, agent, job.ProgramID, version, devices[0].id, input.Type, key, sealed, expires); err != nil {
 		return nil, err
 	}
+	for _, d := range devices {
+		var sendAt any
+		if d.route != "" {
+			sendAt = now
+		}
+		if _, err := tx.Exec(`INSERT INTO request_targets(request_id,device_id,route_hash,due) VALUES(?,?,?,?)`, id, d.id, d.route, sendAt); err != nil {
+			return nil, err
+		}
+	}
 	return s.scanRequest(tx.QueryRow(requestSelect+"r.id=?", id))
+}
+
+type requestRecipient struct {
+	id, route string
+	protocol  int
+}
+
+func (tx *transaction) requestRecipients(input model.RequestInput, agent, version string) ([]requestRecipient, error) {
+	rows, err := tx.Query(`SELECT d.id,d.app_push_token,c.protocol FROM request_devices c JOIN devices d ON d.id=c.device_id
+        WHERE c.protocol IN (1,2) AND c.kind=? AND `+requestPhone+`
+        ORDER BY c.protocol DESC, CASE WHEN d.last_seen_at>c.registered_at THEN d.last_seen_at ELSE c.registered_at END DESC,
+            c.registered_at DESC, d.created_at DESC, d.id`, input.Type)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var all []requestRecipient
+	seen := map[string]bool{}
+	for rows.Next() {
+		var d requestRecipient
+		var token string
+		if err := rows.Scan(&d.id, &token, &d.protocol); err != nil {
+			return nil, err
+		}
+		if token != "" {
+			h := HashToken(strings.ToLower(token))
+			if !seen[h] {
+				d.route = h
+				seen[h] = true
+			}
+		}
+		all = append(all, d)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(all) == 0 {
+		return nil, ErrRequestDevice
+	}
+	owner, err := tx.requestOwner(input, agent, version, len(all) > 1 && all[0].protocol == 2)
+	if err != nil {
+		return nil, err
+	}
+	if owner != "" {
+		for _, d := range all {
+			if d.id == owner {
+				return []requestRecipient{d}, nil
+			}
+		}
+		return nil, ErrRequestReference
+	}
+	// Version 1 clients expect the original single most recent iPhone.
+	if all[0].protocol == 1 {
+		return all[:1], nil
+	}
+	return slices.DeleteFunc(all, func(d requestRecipient) bool { return d.protocol != 2 }), nil
 }

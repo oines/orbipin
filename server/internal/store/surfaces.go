@@ -12,14 +12,14 @@ var (
 	ErrSurfaceNotFound = errors.New("surface not found")
 )
 
-const surfaceCols = `id, program_id, key, title, presentations, view, status, version, created_at, updated_at, ended_at, expires_at, card_id, card_key, card_title, card_symbol, cycle`
+const surfaceCols = `id, program_id, key, title, presentations, view, status, version, created_at, updated_at, ended_at, expires_at, card_id, card_key, card_title, card_symbol, cycle, local_widget`
 
 func scanSurface(row rowScanner) (*model.Surface, error) {
 	var sf model.Surface
 	var pid, key sql.NullString
-	var presentations, viewJSON string
+	var presentations, viewJSON, local string
 	var created, updated, ended, expires sql.NullInt64
-	if err := row.Scan(&sf.ID, &pid, &key, &sf.Title, &presentations, &viewJSON, &sf.Status, &sf.Version, &created, &updated, &ended, &expires, &sf.CardID, &sf.CardKey, &sf.CardTitle, &sf.CardSymbol, &sf.Cycle); err != nil {
+	if err := row.Scan(&sf.ID, &pid, &key, &sf.Title, &presentations, &viewJSON, &sf.Status, &sf.Version, &created, &updated, &ended, &expires, &sf.CardID, &sf.CardKey, &sf.CardTitle, &sf.CardSymbol, &sf.Cycle, &local); err != nil {
 		return nil, err
 	}
 	if pid.Valid {
@@ -33,6 +33,11 @@ func scanSurface(row rowScanner) (*model.Surface, error) {
 		sf.Presentations = []string{"widget"}
 	}
 	sf.View = json.RawMessage(viewJSON)
+	if local != "" {
+		if err := json.Unmarshal([]byte(local), &sf.LocalWidget); err != nil {
+			return nil, err
+		}
+	}
 	sf.CreatedAt = model.FormatMs(created.Int64)
 	sf.UpdatedAt = model.FormatMs(updated.Int64)
 	if ended.Valid {
@@ -221,6 +226,14 @@ func ApplySurfaces(tx *transaction, changes []SurfaceChange) error {
 func (tx *transaction) writeSurfaces(changes []SurfaceChange) error {
 	for _, change := range changes {
 		sf := change.Surface
+		var local string
+		if sf.LocalWidget != nil {
+			blob, err := json.Marshal(sf.LocalWidget)
+			if err != nil {
+				return err
+			}
+			local = string(blob)
+		}
 		pres, err := json.Marshal(sf.Presentations)
 		if err != nil {
 			return err
@@ -235,11 +248,11 @@ func (tx *transaction) writeSurfaces(changes []SurfaceChange) error {
 					return ErrSurfaceConflict
 				}
 			}
-			_, err = tx.Exec(`INSERT INTO surfaces(`+surfaceCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-				sf.ID, sf.ProgramID, sf.Key, sf.Title, string(pres), string(sf.View), sf.Status, sf.Version, optionalTime(sf.CreatedAt), optionalTime(sf.UpdatedAt), optionalTime(sf.EndedAt), optionalTime(sf.ExpiresAt), sf.CardID, sf.CardKey, sf.CardTitle, sf.CardSymbol, sf.Cycle)
+			_, err = tx.Exec(`INSERT INTO surfaces(`+surfaceCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+				sf.ID, sf.ProgramID, sf.Key, sf.Title, string(pres), string(sf.View), sf.Status, sf.Version, optionalTime(sf.CreatedAt), optionalTime(sf.UpdatedAt), optionalTime(sf.EndedAt), optionalTime(sf.ExpiresAt), sf.CardID, sf.CardKey, sf.CardTitle, sf.CardSymbol, sf.Cycle, local)
 		} else {
-			res, updateErr := tx.Exec(`UPDATE surfaces SET title=?, presentations=?,view=?,status=?,version=?,updated_at=?,ended_at=?,expires_at=?,card_id=?,card_key=?,card_title=?,card_symbol=?,cycle=?
-    WHERE id=? AND version=? AND program_id IS NOT DISTINCT FROM ?`, sf.Title, string(pres), string(sf.View), sf.Status, sf.Version, optionalTime(sf.UpdatedAt), optionalTime(sf.EndedAt), optionalTime(sf.ExpiresAt), sf.CardID, sf.CardKey, sf.CardTitle, sf.CardSymbol, sf.Cycle, sf.ID, change.PreviousVersion, sf.ProgramID)
+			res, updateErr := tx.Exec(`UPDATE surfaces SET title=?, presentations=?,view=?,status=?,version=?,updated_at=?,ended_at=?,expires_at=?,card_id=?,card_key=?,card_title=?,card_symbol=?,cycle=?,local_widget=?
+    WHERE id=? AND version=? AND program_id IS NOT DISTINCT FROM ?`, sf.Title, string(pres), string(sf.View), sf.Status, sf.Version, optionalTime(sf.UpdatedAt), optionalTime(sf.EndedAt), optionalTime(sf.ExpiresAt), sf.CardID, sf.CardKey, sf.CardTitle, sf.CardSymbol, sf.Cycle, local, sf.ID, change.PreviousVersion, sf.ProgramID)
 			if updateErr != nil {
 				return updateErr
 			}

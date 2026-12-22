@@ -304,6 +304,36 @@ func RequestPayload(id uuid.UUID) ([]byte, error) {
 	return alertPayload("OrbiPin", "有新的请求，轻点查看并处理。", map[string]string{"requestId": id.String()})
 }
 
+// RequestPreview is limited to the information shown on a quick approval.
+// Never fall back to passing through user-authored request parameters.
+type RequestPreview struct {
+	Key  string
+	Args []string
+}
+
+// Interactive requests disclose no text unless that installation opted in
+// for this operation. The only tap target remains a server-issued reference.
+func InteractiveRequestPayload(id uuid.UUID, preview *RequestPreview) ([]byte, error) {
+	if id == uuid.Nil {
+		return nil, errors.New("missing request reference")
+	}
+	alert := map[string]any{"title": "OrbiPin", "loc-key": "request.review"}
+	category := "orbipin.request.review"
+	if preview != nil {
+		alert["loc-key"] = preview.Key
+		alert["loc-args"] = preview.Args
+		category = "orbipin.request.quick"
+	}
+	raw, err := json.Marshal(map[string]any{
+		"aps":     map[string]any{"alert": alert, "sound": "default", "category": category},
+		"orbipin": map[string]any{"onTap": map[string]string{"requestId": id.String()}},
+	})
+	if len(raw) > maxPayloadBytes && preview != nil {
+		return InteractiveRequestPayload(id, nil)
+	}
+	return raw, err
+}
+
 func alertPayload(title, body string, tap map[string]string) ([]byte, error) {
 	payload := map[string]any{"aps": map[string]any{
 		"alert": alertText{Title: title, Body: body},

@@ -55,6 +55,15 @@ func (s *Store) upgrade() error {
 			return fmt.Errorf("install program metadata: %w", err)
 		}
 	}
+	var hasWidgets bool
+	if err = tx.QueryRow("SELECT EXISTS(SELECT 1 FROM pragma_table_info('surfaces') WHERE name='local_widget')").Scan(&hasWidgets); err != nil {
+		return err
+	}
+	if !hasWidgets {
+		if _, err = tx.Exec("ALTER TABLE surfaces ADD COLUMN local_widget TEXT NOT NULL DEFAULT ''"); err != nil {
+			return fmt.Errorf("install local widgets: %w", err)
+		}
+	}
 	if _, err = tx.Exec(sqliteNotifications); err != nil {
 		return fmt.Errorf("install notification outbox: %w", err)
 	}

@@ -7,6 +7,7 @@ import (
 	"image/color"
 	"image/draw"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -55,8 +56,43 @@ func (p *painter) face(px int) font.Face {
 	p.faces[px] = f
 	return f
 }
+func (p *painter) inkValue(v any) string {
+	if obj, ok := v.(Node); ok {
+		if colors, ok := obj["colors"].([]any); ok && len(colors) != 0 {
+			p.warn("Gradient uses its first color")
+			return p.inkValue(colors[0])
+		}
+		if p.dark {
+			return str(obj, "dark")
+		}
+		return str(obj, "light")
+	}
+	name, _ := v.(string)
+	return name
+}
 func (p *painter) ink(name string) color.RGBA {
-	palette := map[string][2]int{"muted": {0x616975, 0xb5bdc9}, "brand": {0x087858, 0x4bdbad}, "accent": {0x0072dc, 0x5bb3ff}, "success": {0x14894d, 0x46d588}, "warning": {0xb35600, 0xffb141}, "danger": {0xc92c26, 0xff746e}}
+	if strings.HasPrefix(name, "#") && (len(name) == 7 || len(name) == 9) {
+		if v, err := strconv.ParseUint(name[1:7], 16, 24); err == nil {
+			c := rgb(int(v))
+			if len(name) == 9 {
+				if alpha, err := strconv.ParseUint(name[7:9], 16, 8); err == nil {
+					return opacity(c, float64(alpha)/255)
+				}
+			}
+			return c
+		}
+	}
+	if name == "clear" {
+		return color.RGBA{}
+	}
+	if name == "secondary" {
+		name = "muted"
+	}
+	palette := map[string][2]int{
+		"white": {0xffffff, 0xffffff}, "black": {0x0, 0x0}, "gray": {0x8e8e93, 0x8e8e93},
+		"red": {0xff3b30, 0xff453a}, "green": {0x34c759, 0x30d158}, "blue": {0x007aff, 0x0a84ff},
+		"orange": {0xff9500, 0xff9f0a}, "purple": {0xaf52de, 0xbf5af2}, "yellow": {0xffcc00, 0xffd60a},
+		"muted": {0x616975, 0xb5bdc9}, "brand": {0x087858, 0x4bdbad}, "accent": {0x0072dc, 0x5bb3ff}, "success": {0x14894d, 0x46d588}, "warning": {0xb35600, 0xffb141}, "danger": {0xc92c26, 0xff746e}}
 	pair, ok := palette[name]
 	if !ok {
 		pair = [2]int{0x11151b, 0xfafafa}

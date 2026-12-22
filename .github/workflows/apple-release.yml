@@ -18,6 +18,10 @@ on:
         description: Unique build number to upload, or the tested build number to promote/submit
         required: true
         type: string
+      verify_only:
+        description: Check an existing TestFlight upload and internal assignment without uploading again
+        type: boolean
+        default: false
       group:
         description: External TestFlight group name (used only for beta)
         required: false
@@ -46,14 +50,14 @@ jobs:
       actions: read
     if: >-
       github.event_name == 'workflow_dispatch' && github.repository == 'oines/orbipin' &&
-      github.ref == 'refs/heads/main' && inputs.destination == 'testflight'
+      github.ref == 'refs/heads/main' && inputs.destination == 'testflight' && !inputs.verify_only
     uses: ./.github/workflows/ci.yml
 
   testflight:
     needs: verify
     if: >-
       github.event_name == 'workflow_dispatch' && github.repository == 'oines/orbipin' &&
-      github.ref == 'refs/heads/main' && inputs.destination == 'testflight'
+      github.ref == 'refs/heads/main' && inputs.destination == 'testflight' && !inputs.verify_only
     runs-on: macos-26
     environment: testflight
     timeout-minutes: 20
@@ -82,6 +86,7 @@ jobs:
     name: Verify TestFlight processing
     needs: [verify, testflight]
     if: >-
+      !cancelled() && (inputs.verify_only || needs.testflight.result == 'success') &&
       github.event_name == 'workflow_dispatch' && github.repository == 'oines/orbipin' &&
       github.ref == 'refs/heads/main' && inputs.destination == 'testflight'
     runs-on: ubuntu-24.04

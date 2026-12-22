@@ -58,7 +58,7 @@ func TestRequestRoutingPrivacyAndClaims(t *testing.T) {
 			if err := s.RegisterRequestDevice(requestTestDevice(t, s, "macos"), 1, []string{in.Type}); !errors.Is(err, ErrRequestDevice) {
 				t.Fatal("Mac registered")
 			}
-			if err := s.RegisterRequestDevice(old, 2, []string{in.Type}); !errors.Is(err, ErrRequestDevice) {
+			if err := s.RegisterRequestDevice(old, 3, []string{in.Type}); !errors.Is(err, ErrRequestDevice) {
 				t.Fatal("unrecognized version registered")
 			}
 			mustPG(t, s.RegisterRequestDevice(d, 1, []string{in.Type, in.Type}))

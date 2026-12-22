@@ -31,8 +31,10 @@ func (s *Server) requestError(w http.ResponseWriter, err error) {
 		err = apperr.Conflict("request_conflict", "request changed, already claimed, or idempotency key reused with different data")
 	case errors.Is(err, store.ErrRequestLimit):
 		err = apperr.New(429, "request_limit", "too many outstanding or recent requests")
+	case errors.Is(err, store.ErrRequestReference):
+		err = apperr.Conflict("request_reference_unavailable", "Use fresh IDs returned together by the same Agent or program on one eligible device")
 	case errors.Is(err, store.ErrRequestDevice):
-		err = apperr.Conflict("no_compatible_device", "Open the updated iPhone app to register supported operations; check GET /capabilities")
+		err = apperr.Conflict("no_compatible_device", "Open the updated iPhone or iPad app to register supported operations; check GET /capabilities")
 	}
 	s.writeErr(w, err)
 }
@@ -45,25 +47,32 @@ func (s *Server) capabilities(w http.ResponseWriter, r *http.Request, a *authInf
 	}
 	group := r.PathValue("group")
 	ops := map[string]any{}
-	for name, spec := range model.DeviceOperations {
+	hasRemote := false
+	for name, spec := range model.SystemCapabilities {
 		if group != "" && group != spec.Group {
 			continue
 		}
+		hasRemote = hasRemote || spec.Remote
+		available := spec.Remote && slices.Contains(kinds, name)
 		if group == "" {
-			ops[name] = map[string]any{"available": slices.Contains(kinds, name), "reference": "/capabilities/" + spec.Group}
+			ops[name] = map[string]any{"available": available, "reference": "/capabilities/" + spec.Group,
+				"local": spec.Local, "remote": spec.Remote, "foreground": spec.Foreground,
+				"permission": spec.Permission, "minIOS": spec.MinIOS, "unavailable": spec.Unavailable}
 			continue
 		}
 		ops[name] = struct {
 			model.DeviceOperation
 			Available bool `json:"available"`
-		}{spec, slices.Contains(kinds, name)}
+		}{spec, available}
 	}
 	if len(ops) == 0 {
 		s.writeErr(w, apperr.NotFound("capability_not_found", "unknown group"))
 		return
 	}
 	out := map[string]any{"version": 1, "operations": ops}
-	if group != "" {
+	if group != "" && !hasRemote {
+		out["usage"] = "Local only. Use supported operations in response to a user interaction. Check requirements per operation. Remote requests are unavailable."
+	} else if group != "" {
 		out["request"] = "POST /requests with a unique key, type, reason and params. For batchable operations use items (1..100 parameter objects) instead of params. Timestamps must include an offset. Results are in result.data."
 		out["example"] = requestExamples[group]
 	}
@@ -150,9 +159,10 @@ func (h *Hosted) deviceRequest(s *Server, w http.ResponseWriter, r *http.Request
 		var body struct {
 			Version int      `json:"version"`
 			Kinds   []string `json:"kinds"`
+			Quick   []string `json:"quick,omitempty"`
 		}
 		if err = decodeJSON(r, &body); err == nil {
-			err = st.RegisterRequestDevice(device, body.Version, body.Kinds)
+			err = st.RegisterRequestDevice(device, body.Version, body.Kinds, body.Quick...)
 		}
 		if err == nil {
 			w.WriteHeader(http.StatusNoContent)
