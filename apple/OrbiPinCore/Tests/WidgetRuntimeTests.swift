@@ -10,6 +10,72 @@ final class WidgetRuntimeTests: XCTestCase {
         return widget
     }
 
+    func testDesktopIntentRoutingPreservesNativeAndCloudHosts() {
+        var widget = surface("function render(){return Text('Hello')}")
+        XCTAssertTrue(WidgetRuntime.canRunInWidgetExtension(widget, action: "next"))
+        widget.localWidget?.automationId = "prg_feed"
+        XCTAssertTrue(WidgetRuntime.canRunInWidgetExtension(widget, action: "next"))
+        XCTAssertFalse(WidgetRuntime.canRunInWidgetExtension(widget, action: "cloud:run"))
+        widget.localWidget?.hosts = ["example.org"]
+        XCTAssertTrue(WidgetRuntime.canRunInWidgetExtension(widget, action: "refresh"))
+        for name in ["haptics.play", "alarm.create", "device.info"] {
+            widget.localWidget?.operations = [name]
+            XCTAssertFalse(WidgetRuntime.canRunInWidgetExtension(widget, action: "next"))
+        }
+        widget.localWidget = nil
+        XCTAssertFalse(WidgetRuntime.canRunInWidgetExtension(widget, action: "legacy"))
+    }
+
+    func testLocalReloadOnlySkipsOneMatchingTimeline() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appendingPathComponent("device-widget")
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        try Data().write(to: file.appendingPathExtension("lock"))
+        func consume(_ family: String = "large", revision: Int = 1, after delay: Double = 0) -> Bool {
+            WidgetReload.consume(for: file, revision: revision, family: family, now: now.addingTimeInterval(delay))
+        }
+        XCTAssertFalse(consume())
+        for _ in 0..<10 {
+            WidgetReload.record(for: file, revision: 1, family: "large", now: now)
+            XCTAssertFalse(consume("medium"))
+            XCTAssertTrue(consume(after: 0.2))
+            XCTAssertFalse(consume(after: 0.3), "A subsequent push must still synchronize")
+        }
+        WidgetReload.record(for: file, revision: 1, family: "large", now: now)
+        XCTAssertFalse(consume(revision: 2))
+        XCTAssertFalse(consume())
+        WidgetReload.record(for: file, revision: 1, family: nil, now: now)
+        XCTAssertTrue(consume("small"))
+        WidgetReload.record(for: file, revision: 1, family: "large", now: now)
+        XCTAssertFalse(consume(after: 12))
+        WidgetReload.record(for: file, revision: 1, family: "large", now: now)
+        WidgetReload.clear(for: file)
+        XCTAssertFalse(consume())
+    }
+
+    func testSurfaceCacheRechecksCredentialsAndSharedBytes() throws {
+        let suite = "orbipin.tests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let vault = MemoryVault()
+        let app = SharedStore(defaults: defaults, credentials: vault)
+        let widget = SharedStore(defaults: defaults, credentials: vault)
+        try app.saveSession(token: "test", deviceId: "one")
+        var sample = surface("function render(){return Text('A')}")
+        app.saveSurfaces([sample])
+        XCTAssertEqual(widget.activeSurfaces(), [sample])
+        XCTAssertEqual(widget.activeSurfaces(), [sample])
+        sample.localWidget?.source = "function render(){return Text('B')}"
+        app.upsertSurface(sample)
+        XCTAssertEqual(widget.activeSurfaces(), [sample])
+        vault.clear(account: "one")
+        XCTAssertTrue(widget.activeSurfaces().isEmpty)
+        try app.saveSession(token: "second", deviceId: "two")
+        XCTAssertTrue(widget.activeSurfaces().isEmpty)
+    }
+
     func testStateIsLocalAcrossDataReplacementAndFamilySwitch() async throws {
         var s = surface("""
         function render(ctx) {

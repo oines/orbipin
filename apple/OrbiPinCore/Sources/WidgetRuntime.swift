@@ -58,6 +58,7 @@ public enum WidgetRuntime {
 
     static func discard(_ id:String) {
         if let url = file(id) {
+            WidgetReload.clear(for: url)
             try? FileManager.default.removeItem(at:url)
             try? FileManager.default.removeItem(at:url.appendingPathExtension("lock"))
         }
@@ -114,9 +115,14 @@ public enum WidgetRuntime {
 
     public static func familyName(_ variant: ViewVariant) -> String { families[variant] ?? "medium" }
 
-    public static func recentlyChanged(_ id: String) -> Bool {
-        guard let url = file(id), let time = try? url.resourceValues(forKeys:[.contentModificationDateKey]).contentModificationDate else { return false }
-        return Date().timeIntervalSince(time) < 4
+    public static func canRunInWidgetExtension(_ surface: Surface, action: String) -> Bool {
+        surface.localWidget?.operations.isEmpty == true && !action.hasPrefix("cloud:")
+    }
+
+    public static func consumeLocalReload(_ surface: Surface, variant: ViewVariant) -> Bool {
+        guard surface.supportsWidget, surface.localWidget != nil,
+              let url = file(surface.id), let family = families[variant] else { return false }
+        return WidgetReload.consume(for: url, revision: surface.version, family: family)
     }
 
     public static func needsConsent(_ surface: Surface) -> Bool {
@@ -194,7 +200,8 @@ public enum WidgetRuntime {
     }
 
     public static func perform(_ surface: Surface, action: String, params: [String:String] = [:],
-                               family: String = "medium", consent: Bool = false, enableOnly: Bool = false) async throws {
+                               family: String = "medium", consent: Bool = false, enableOnly: Bool = false,
+                               fromWidget: Bool = false) async throws {
         guard let def = surface.localWidget, let url = file(surface.id), surface.isActive, !surface.isPaused
         else { throw WidgetFailure.unavailable }
         let protect = try restricted(def)
@@ -215,7 +222,8 @@ public enum WidgetRuntime {
         }
         func verify() throws {
             guard url == file(surface.id), let current = SharedStore.shared.activeSurfaces().first(where: { $0.id == surface.id }),
-                  !current.isPaused, current.localWidget?.source == def.source,
+                  !current.isPaused, !fromWidget || (current.supportsWidget && current.version == surface.version),
+                  current.localWidget?.source == def.source,
                   current.localWidget?.hosts == def.hosts, current.localWidget?.operations == def.operations
             else { throw WidgetFailure.changed }
         }
@@ -232,6 +240,7 @@ public enum WidgetRuntime {
             var request = ActionRequest(surfaceId:surface.id,actionId:String(action.dropFirst(6)),
                                         params:params,requestId:UUID().uuidString)
             request.widgetVersion = surface.version
+            WidgetReload.clear(for: url)
             let ack = try await client.submitAction(request)
             guard ack.triggered == true else { throw WidgetFailure.unavailable }
             if consent {
@@ -250,6 +259,8 @@ public enum WidgetRuntime {
         try verify()
         saved.state = state
         try JSONEncoder().encode(saved).write(to:url, options:[.atomic,.completeFileProtectionUntilFirstUserAuthentication])
+        // The app requests a reload for every size. An intent targets its own size.
+        WidgetReload.record(for: url, revision: surface.version, family: fromWidget ? family : nil)
         await MainActor.run { NotificationCenter.default.post(name: changed, object: surface.id) }
     }
 
@@ -278,5 +289,47 @@ public enum WidgetRuntime {
             _ = try vm.call("orbiStep",reply)
         }
         throw WidgetFailure.invalid
+    }
+}
+
+/// WidgetKit does not identify the reason for a timeline refresh. Hand the
+/// next matching timeline one local read after a successful state commit.
+/// A later push or scheduled refresh must be able to fetch cloud changes.
+enum WidgetReload {
+    private struct Ticket: Codable {
+        let revision: Int
+        let family: String?
+        let date: Date
+    }
+
+    // The state URL already includes the device and surface. Writers hold
+    // its existing lock. Keep this hint separate from the durable JS state.
+    static func record(for url: URL, revision: Int, family: String?, now: Date = Date()) {
+        let ticket = Ticket(revision: revision, family: family, date: now)
+        do {
+            try JSONEncoder().encode(ticket).write(to: url.appendingPathExtension("reload"), options: .atomic)
+        } catch {
+            clear(for: url)
+        }
+    }
+
+    static func clear(for url: URL) {
+        try? FileManager.default.removeItem(at: url.appendingPathExtension("reload"))
+    }
+
+    static func consume(for url: URL, revision: Int, family: String, now: Date = Date()) -> Bool {
+        let fd = open(url.appendingPathExtension("lock").path, O_RDWR)
+        guard fd >= 0 else { return false }
+        defer { close(fd) }
+        guard flock(fd, LOCK_EX | LOCK_NB) == 0,
+              let data = try? Data(contentsOf: url.appendingPathExtension("reload")) else { return false }
+        guard let ticket = try? JSONDecoder().decode(Ticket.self, from: data),
+              ticket.revision == revision, (0..<10).contains(now.timeIntervalSince(ticket.date)) else {
+            clear(for: url)
+            return false
+        }
+        guard ticket.family == nil || ticket.family == family else { return false }
+        clear(for: url)
+        return true
     }
 }

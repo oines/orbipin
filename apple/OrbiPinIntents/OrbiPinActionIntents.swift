@@ -79,9 +79,9 @@ typealias LocalIntentHost = LiveActivityIntent
 typealias LocalIntentHost = AppIntent
 #endif
 
-/// No user-configurable shortcuts, URL dispatch or remote action endpoint can
-/// invoke this path. Changes to the displayed definition invalidate old taps.
-struct LocalWidgetIntent: LocalIntentHost {
+/// Keep the original intent name and parameters for previously archived buttons.
+/// System operations need the app's native handlers on iOS.
+struct LocalWidgetIntent: LocalIntentHost, LocalWidgetAction {
     static let title: LocalizedStringResource = "intent.action.title"
     static let isDiscoverable = false
     static let openAppWhenRun = false
@@ -94,7 +94,27 @@ struct LocalWidgetIntent: LocalIntentHost {
     @Parameter(title: "Version") var revision: Int
 
     init() {}
+
+    func perform() async throws -> some IntentResult {
+        try await runWidgetAction(requireExtensionSupport: false)
+        return .result()
+    }
+}
+
+/// App Intents must declare their own parameters. Both hosts bind a tap to
+/// the displayed revision and recheck the signed-in device's current cache.
+protocol LocalWidgetAction {
+    init()
+    var identifier: String { get set }
+    var name: String { get set }
+    var payload: String { get set }
+    var family: String { get set }
+    var revision: Int { get set }
+}
+
+extension LocalWidgetAction {
     init(_ surface: Surface, id: String, params: [String:String]?, variant: ViewVariant) {
+        self.init()
         identifier = surface.id
         revision = surface.version
         family = WidgetRuntime.familyName(variant)
@@ -102,12 +122,14 @@ struct LocalWidgetIntent: LocalIntentHost {
         payload = ActionPayload.encode(params)
     }
 
-    func perform() async throws -> some IntentResult {
+    func runWidgetAction(requireExtensionSupport: Bool) async throws {
         guard let surface = SharedStore.shared.activeSurfaces().first(where: { $0.id == identifier }),
-              surface.version == revision, surface.supportsWidget, surface.localWidget != nil else { throw IntentActionFailure() }
+              surface.version == revision, surface.supportsWidget, surface.localWidget != nil,
+              !requireExtensionSupport || WidgetRuntime.canRunInWidgetExtension(surface, action: name)
+        else { throw IntentActionFailure() }
         do {
-            try await WidgetRuntime.perform(surface, action:name, params: ActionPayload.decode(payload) ?? [:], family:family)
+            try await WidgetRuntime.perform(surface, action: name, params: ActionPayload.decode(payload) ?? [:],
+                                            family: family, fromWidget: true)
         } catch { throw IntentActionFailure() }
-        return .result()
     }
 }

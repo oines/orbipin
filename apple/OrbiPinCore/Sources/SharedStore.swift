@@ -21,6 +21,9 @@ public final class SharedStore: @unchecked Sendable {
 
     private let defaults: UserDefaults
     private let lock = NSLock()
+    // Reuse the last decode across action checks. Always re-read the shared
+    // bytes, since another process can change them without changing lastSyncAt.
+    private var decoded: (data: Data, surfaces: [Surface])?
 
     private let credentials: CredentialStore
     private let images: ImageCache?
@@ -119,8 +122,7 @@ public final class SharedStore: @unchecked Sendable {
     public func loadSurfaces() -> [Surface] {
         lock.lock()
         defer { lock.unlock() }
-        guard let data = defaults.data(forKey: Keys.surfaces) else { return [] }
-        return (try? JSONDecoder().decode([Surface].self, from: data)) ?? []
+        return decodeLocked()
     }
 
     public func activeSurfaces() -> [Surface] {
@@ -168,6 +170,7 @@ public final class SharedStore: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         defaults.removeObject(forKey: Keys.surfaces)
+        decoded = nil
         defaults.removeObject(forKey: Keys.lastSyncAt)
     }
 
@@ -182,8 +185,15 @@ public final class SharedStore: @unchecked Sendable {
     }
 
     private func decodeLocked() -> [Surface] {
-        guard let data = defaults.data(forKey: Keys.surfaces) else { return [] }
-        return (try? JSONDecoder().decode([Surface].self, from: data)) ?? []
+        guard let data = defaults.data(forKey: Keys.surfaces) else {
+            decoded = nil
+            return []
+        }
+        if let decoded, decoded.data == data { return decoded.surfaces }
+        decoded = nil
+        guard let list = try? JSONDecoder().decode([Surface].self, from: data) else { return [] }
+        decoded = (data, list)
+        return list
     }
 
     private func encodeLocked(_ surfaces: [Surface]) {

@@ -188,17 +188,47 @@ extension WidgetFamily {
     }
 }
 
-/// Interactive widget controls backed by the generic precompiled `OrbiPinActionIntent`,
-/// which executes in the widget extension process and triggers a timeline reload.
+#if os(iOS)
+/// Compiled only into the widget extension. Ordinary local taps can commit
+/// state to the App Group without launching the host app.
+struct WidgetExtensionActionIntent: AppIntent, LocalWidgetAction {
+    static let title: LocalizedStringResource = "intent.action.title"
+    static let isDiscoverable = false
+    static let openAppWhenRun = false
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
+
+    @Parameter(title: "Widget") var identifier: String
+    @Parameter(title: "Action") var name: String
+    @Parameter(title: "Parameters") var payload: String
+    @Parameter(title: "Family") var family: String
+    @Parameter(title: "Version") var revision: Int
+
+    init() {}
+
+    func perform() async throws -> some IntentResult {
+        try await runWidgetAction(requireExtensionSupport: true)
+        return .result()
+    }
+}
+#endif
+
 enum WidgetInteraction {
     static func make(surface: Surface, variant: ViewVariant) -> OrbiPinInteraction {
         if surface.localWidget != nil {
             let needsConsent = WidgetRuntime.needsConsent(surface)
+            func intent(_ action: String, params: [String: String]?) -> any AppIntent {
+                #if os(iOS)
+                if WidgetRuntime.canRunInWidgetExtension(surface, action: action) {
+                    return WidgetExtensionActionIntent(surface, id: action, params: params, variant: variant)
+                }
+                #endif
+                return LocalWidgetIntent(surface, id: action, params: params, variant: variant)
+            }
             func control(_ node: ButtonNode, _ label: AnyView) -> AnyView {
                 if needsConsent, let url = WidgetLinks.surfaceURL(surfaceId: surface.id) {
                     return AnyView(Link(destination:url) { label })
                 }
-                return AnyView(Button(intent: LocalWidgetIntent(surface,id:node.actionId,params:node.params,variant:variant)) { label }
+                return AnyView(Button(intent: intent(node.actionId, params: node.params)) { label }
                     .orbiButtonStyle(node.resolvedStyle))
             }
             return OrbiPinInteraction(custom: control, button: { node, _ in
@@ -207,7 +237,7 @@ enum WidgetInteraction {
                 if needsConsent, let url = WidgetLinks.surfaceURL(surfaceId:surface.id) {
                     return AnyView(Link(destination:url) { OrbiPinToggleLabel(node:node) })
                 }
-                return AnyView(Toggle(isOn:node.isOn, intent:LocalWidgetIntent(surface,id:node.actionId,params:node.params,variant:variant)) {
+                return AnyView(Toggle(isOn: node.isOn, intent: intent(node.actionId, params: node.params)) {
                     OrbiPinToggleLabel(node:node)
                 }.toggleStyle(.switch))
             })
