@@ -67,6 +67,71 @@ func TestOfflineFrames(t *testing.T) {
 	}
 }
 
+func TestShapeOpacityByViewVersion(t *testing.T) {
+	// Center pixels from the v2 course banner and contribution grid colors.
+	// A one-level drift is visible across an entire translucent fill.
+	v2 := targetSet(t, `{"version":2,"root":{"type":"hstack","gap":0,"children":[
+		{"type":"shape","kind":"roundedRectangle","color":"brand","opacity":0.1,"cornerRadius":"medium","frame":{"width":20,"height":20}},
+		{"type":"shape","kind":"roundedRectangle","color":"muted","opacity":0.08,"cornerRadius":"small","frame":{"width":20,"height":20}}
+	]}}`)["widgetMedium"]
+	v3 := targetSet(t, `{"version":3,"root":{"type":"hstack","gap":0,"children":[
+		{"type":"shape","name":"roundedRectangle","color":"brand","opacity":0.1,"cornerRadius":8,"width":20,"height":20},
+		{"type":"shape","name":"roundedRectangle","color":"muted","opacity":0.08,"cornerRadius":4,"width":20,"height":20}
+	]}}`)["widgetMedium"]
+	p, err := newPainter(time.Unix(0, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.close()
+	for _, test := range []struct {
+		name         string
+		frame        Target
+		dark         bool
+		brand, muted int
+	}{
+		{"v2 light", v2, false, 0xe6f1ee, 0xf2f3f4},
+		{"v3 light", v3, false, 0xe6f2ee, 0xf2f3f4},
+		{"v2 dark", v2, true, 0x233231, 0x2a2b30},
+		{"v3 dark", v3, true, 0x233231, 0x2a2c31},
+	} {
+		img := p.frame(test.frame, test.dark)
+		if a, b := img.RGBAAt(52, 52), img.RGBAAt(92, 52); a != rgb(test.brand) || b != rgb(test.muted) {
+			t.Errorf("%s: unexpected translucent colors %v %v", test.name, a, b)
+		}
+	}
+}
+
+func TestControlSymbolsWarnWithoutChangingPreviewWidth(t *testing.T) {
+	p, err := newPainter(time.Unix(0, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.close()
+	for _, version := range []string{"2", "3"} {
+		for _, kind := range []string{"button", "toggle"} {
+			value := ""
+			if kind == "toggle" {
+				value = `,"isOn":true`
+				if version == "3" {
+					value = `,"value":true`
+				}
+			}
+			render := func(symbol string) []byte {
+				raw := `{"version":` + version + `,"root":{"type":"` + kind + `","label":"刷新","actionId":"refresh"` + value + symbol + `}}`
+				return p.frame(targetSet(t, raw)["widgetMedium"], false).Pix
+			}
+			plain := render("")
+			if len(p.warnings) != 0 {
+				t.Fatalf("v%s plain %s: %v", version, kind, p.warnings)
+			}
+			icon := render(`,"symbol":"arrow.clockwise"`)
+			if !bytes.Equal(plain, icon) || !strings.Contains(strings.Join(p.warnings, " "), "width excludes the "+kind+" symbol") {
+				t.Errorf("v%s %s did not preserve layout and warn about the omitted symbol: %v", version, kind, p.warnings)
+			}
+		}
+	}
+}
+
 // Regression: a short CI island lost both ends of its footer on-device.
 // Check actual drawn glyphs rather than only the configured corner radius.
 func TestExpandedIslandInsetAndIntrinsicHeight(t *testing.T) {
