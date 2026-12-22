@@ -97,11 +97,6 @@ struct WidgetManagement: View {
                     access(card)
                     Section {
                         AgentPromptButton(prompt: card.editPrompt)
-                        if session.cards.count > 1 {
-                            NavigationLink(value: LibraryRoute.sort) {
-                                Label("widgets.sort", systemImage: "arrow.up.arrow.down")
-                            }
-                        }
                     }
                     if card.primary.programId == nil && card.canManage {
                         Section {

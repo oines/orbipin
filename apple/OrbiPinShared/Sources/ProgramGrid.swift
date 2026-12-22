@@ -1,7 +1,6 @@
 import OrbiPinCore
 import OrbiPinUI
 import SwiftUI
-import UniformTypeIdentifiers
 
 /// Presentation order belongs to the device. Keep unknown widgets in the
 /// server's order, after those the user explicitly positioned.
@@ -51,74 +50,7 @@ struct WidgetOrderList: View {
     }
 }
 
-/// A local drag never exports a surface id, contents, or credentials. Keep the
-/// previous order persisted until the user actually drops the lifted tile.
-private final class WidgetDragProvider: NSItemProvider {
-    var onEnd: (() -> Void)?
-    deinit { onEnd?() }
-}
-
-private struct WidgetMove: DropDelegate {
-    static let type = "com.orbipin.widget-order"
-    let destination: String
-    @Binding var lifted: String?
-    @Binding var draft: [String]?
-    let save: () -> Void
-    let reducedMotion: Bool
-
-    func validateDrop(info: DropInfo) -> Bool { lifted != nil }
-
-    func dropEntered(info: DropInfo) {
-        guard let lifted, destination != lifted, var current = draft,
-              let from = current.firstIndex(of: lifted),
-              let to = current.firstIndex(of: destination) else { return }
-        current.move(fromOffsets: IndexSet(integer: from), toOffset: to > from ? to + 1 : to)
-        withAnimation(reducedMotion ? nil : .snappy(duration: 0.25)) { draft = current }
-    }
-
-    func dropUpdated(info: DropInfo) -> DropProposal? {
-        DropProposal(operation: .move)
-    }
-
-    func performDrop(info: DropInfo) -> Bool {
-        guard lifted != nil else { return false }
-        save()
-        lifted = nil
-        draft = nil
-        return true
-    }
-}
-
 struct WidgetGrid: View {
-    @Environment(\.accessibilityReduceMotion) private var reducedMotion
-    @State private var lifted: String?
-    @State private var draft: [String]?
-    @State private var dragID = UUID()
-
-    private func displayed(_ cards: [Card]) -> [Card] {
-        guard let draft else { return cards }
-        let ranks = Dictionary(uniqueKeysWithValues: draft.enumerated().map { ($1,$0) })
-        return cards.sorted { (ranks[$0.id] ?? .max) < (ranks[$1.id] ?? .max) }
-    }
-
-    private func beginDrag(_ id: String, cards: [Card]) -> NSItemProvider {
-        let provider = WidgetDragProvider()
-        let key = UUID()
-        dragID = key
-        draft = cards.map(\.id)
-        lifted = id
-        provider.registerDataRepresentation(forTypeIdentifier: WidgetMove.type, visibility: .ownProcess) { finish in
-            finish(Data([1]), nil)
-            return nil
-        }
-        provider.onEnd = {
-            DispatchQueue.main.async {
-                if key == dragID { lifted = nil; draft = nil }
-            }
-        }
-        return provider
-    }
-
     @ObservedObject var session: DeviceSession
     let open: (String) -> Void
     private var order: WidgetOrder
@@ -130,7 +62,7 @@ struct WidgetGrid: View {
     }
 
     var body: some View {
-        let cards = displayed(order.ordered(session.cards))
+        let cards = order.ordered(session.cards)
         VStack(spacing: 10) {
             HStack {
                 Text("widgets.all").font(.title2.bold()).accessibilityAddTraits(.isHeader)
@@ -146,18 +78,7 @@ struct WidgetGrid: View {
             }
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 278), spacing: 16, alignment: .top)], spacing: 16) {
                 ForEach(cards) { card in
-                    let tile = WidgetTile(card: card, session: session) { open(card.id) }
-                    if cards.count > 1 {
-                        tile
-                            .contentShape(.dragPreview, RoundedRectangle(cornerRadius: 22, style: .continuous))
-                            .onDrag { beginDrag(card.id, cards: cards) }
-                            .opacity(lifted == card.id ? 0.42 : 1)
-                            .onDrop(of: [WidgetMove.type], delegate: WidgetMove(
-                                destination: card.id, lifted: $lifted, draft: $draft,
-                                save: { order.save(displayed(session.cards)) }, reducedMotion: reducedMotion))
-                    } else {
-                        tile
-                    }
+                    WidgetTile(card: card, session: session) { open(card.id) }
                 }
             }
         }
