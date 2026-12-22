@@ -45,7 +45,7 @@ enum PreviewInput {
 
     static func decode(_ data: Data) throws -> [Card] {
         guard let root = try? JSONSerialization.jsonObject(with: data) as? Object else {
-            throw PreviewError("Expected a View v2 document, surface or {surfaces: [...]}.")
+            throw PreviewError("Expected a View v2 or v3 document, surface or {surfaces: [...]}.")
         }
         let drafts: [Object]
         if let items = root["surfaces"] {
@@ -62,11 +62,11 @@ enum PreviewInput {
             let source = "Surface \(index + 1)"
             guard let raw = draft["view"] as? Object else { throw PreviewError("\(source) needs a view.") }
             let encoded = try JSONSerialization.data(withJSONObject: raw)
-            guard encoded.count <= 32 * 1024 else { throw PreviewError("\(source) exceeds 32 KiB.") }
+            guard encoded.count <= (raw["version"] as? Int == 3 ? 512 : 32) * 1024 else { throw PreviewError("\(source) exceeds the document limit.") }
             // Bound nesting before the recursive SwiftUI and $ref decoders.
             try validate(raw, depth: 0)
-            guard let view = try? JSONDecoder().decode(ViewDocument.self, from: encoded), view.version == 2 else {
-                throw PreviewError("\(source) is not a valid View v2 document. Check root, variants and bindings.")
+            guard let view = try? JSONDecoder().decode(ViewDocument.self, from: encoded), [2,3].contains(view.version) else {
+                throw PreviewError("\(source) is not a valid View v2 or v3 document. Check root, variants and bindings.")
             }
             guard let names = (draft["presentations"] ?? ["widget"]) as? [String],
                   !names.isEmpty, names.allSatisfy({ Presentation(rawValue: $0) != nil }) else {

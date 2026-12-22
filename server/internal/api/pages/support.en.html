@@ -1,56 +1,59 @@
 {{template "head" .}}
 <p>For help, privacy requests or abuse reports, email {{.Contact}}.</p>
-<h2>Try your first program</h2>
+<h2>Try a widget</h2>
 <ol>
-  <li>On the welcome screen, tap Explore Examples to preview widget, Lock Screen and Dynamic Island layouts offline.</li>
-  <li>Sign in with Apple. In Programs, tap + → Example Programs. Choose Start 25 min or add Counter or Before you go.</li>
-  <li>Touch and hold an empty area of your iPhone Home Screen, add an OrbiPin widget, then edit the widget to select a card.</li>
+  <li>On the welcome screen, tap Explore Examples. In Word Cards, tap Reveal or Next, even offline. Your trial progress is temporary. Tap the other examples to preview their layouts.</li>
+  <li>Sign in with Apple. On the OrbiPin home page, tap + → Example Widgets. Add Word Cards for offline use. Counter, Before you go and Focus timer use cloud automations and need a network connection.</li>
+  <li>Touch and hold an empty area of the Home Screen, add an OrbiPin widget, then edit it and choose Word Cards. Your progress is shared between the app and the Home Screen on that device.</li>
 </ol>
-<h2>Ask your Agent to create a program</h2>
-<p>In Programs, tap + → Connect an Agent. Name it, review its access and tap Allow and Create Prompt. Send the connection prompt to a trusted Agent that can open links and make web requests.</p>
-<p>Once connected, ask your Agent directly or choose + → Copy Creation Prompt. For example, “Show my next class on the Home Screen and start a countdown in the Dynamic Island 15 minutes before class.” One program can create several cards or just send alerts.</p>
-<h2>Review a request on your iPhone</h2>
+<h2>Create a custom widget</h2>
+<p>On the home page, tap + → Connect an Agent. Name it, review its access and tap Allow and Create Prompt. Send the connection prompt to a trusted Agent that can open links and make web requests.</p>
+<p>Once connected, ask your Agent directly or choose + → Create with an Agent → Copy Prompt. Paste the prompt in your chat and describe what you want to see and what each tap should do. To change a widget, open its ellipsis menu and choose Edit with an Agent.</p>
+<p>From the same menu, choose Style Preview to inspect layouts or Manage Widget to review its declared operations, network domains and display settings. Check Settings → Permissions for system access on this device. Only enable a widget you trust. After approval, tapping its controls can act directly and may send data to the listed hosts. Some operations require OrbiPin in the foreground. <a href="/privacy?lang=en#widgets">See how widget data is used</a>.</p>
+<h2>When does an automation run?</h2>
+<p>Open Automations on the home page and select one. Check When to run and Run history. A schedule can show the next run. For a webhook trigger, use Copy webhook URL and keep that address private. An automation can update a widget or send a notification without a widget.</p>
+<h2>Review a request on iPhone or iPad</h2>
 <ol>
-  <li>Sign in and open the latest OrbiPin app on your iPhone. Ask your Agent, “When am I free tomorrow afternoon?” or “Remind me to submit my report on Friday at 3 pm.” A one-time request needs no program.</li>
-  <li>Tap the notification or open Programs → Pending. Check which Agent or program sent the request and what it wants to do. Your iPhone may ask for system permissions the first time you use a feature.</li>
+  <li>Open the latest OrbiPin app and sign in. Ask your Agent, “When am I free tomorrow afternoon?” or “Remind me to submit my report on Friday at 3 pm.” A one-time request needs no automation.</li>
+  <li>Tap the notification or open Pending on the home page. Check which Agent or automation sent the request and what it wants to do. Your device may ask for system permissions the first time you use a feature.</li>
   <li>Choose the records and fields to share. For changes, check the destination and time. You can deselect items in a batch. Each action or disclosure needs your confirmation. Swipe down to review it later or tap Decline this request to close it permanently.</li>
 </ol>
-<p>To share your location, review the map and tap Share precise location once. OrbiPin delivers the result to the requester. A program may save results or forward them to other services if its permissions allow. <a href="/privacy?lang=en#requests">See what gets shared</a>.</p>
+<p>To share your location, review the map and tap Share precise location once. OrbiPin delivers the result to the requester. An automation may save results or forward them to other services if its permissions allow. <a href="/privacy?lang=en#requests">See what gets shared</a>.</p>
 <h2>Common questions</h2>
 <details>
   <summary>Why can’t I find a request or see its result?</summary>
-  <p>Open the latest OrbiPin app on an iPhone signed in to the same account. Each request goes to one compatible iPhone, favoring the most recently active device. Check Pending on that phone even if notifications are off. Requests expire after 15 minutes by default, or 2 minutes for starting a timer.</p>
+  <p>Open the latest OrbiPin app on your iPhone or iPad. Eligible devices signed in at the time of the request share one decision. Requests about existing local items go to the device where they were shared. With older apps, check the most recently active compatible iPhone. Look under Pending on the home page even if notifications are off. Requests expire after 15 minutes by default, or 2 minutes for starting a timer.</p>
   <p>If a result is waiting to be sent, keep the app open and reconnect to the network. If the outcome remains unknown, check the original phone before trying again to avoid duplicates. A batch may have succeeded only in part.</p>
 </details>
 <details>
   <summary>Why can’t I see alarms from Clock?</summary>
-  <p>On iOS 26 or later, OrbiPin can only manage alarms and timers it created on this iPhone. Timers start after you confirm. The focus example displays a countdown. For a timer that rings at the end, ask your Agent to start an iPhone timer.</p>
+  <p>On iOS 26 or iPadOS 26 and later, open Alarms &amp; Timers on the home page. OrbiPin only manages items it created on this device. The Focus timer example displays a countdown. For a timer that rings at the end, ask your Agent to start a timer and confirm the request.</p>
 </details>
 <details>
-  <summary>How do I stop a program or hide a card?</summary>
-  <p>Open the program and switch off Enable program to stop runs and alerts. To hide just one card, adjust its display locations in the program. The program keeps running.</p>
-  <p>Choosing Delete program permanently removes the program and all its cards. A standalone card with no program can be deleted separately.</p>
+  <summary>How do I stop an automation or hide a widget?</summary>
+  <p>Open Automations, choose one and turn off Enable Automation to stop runs and alerts. To hide just one widget, adjust its display settings in Manage Widget. Its automation keeps running.</p>
+  <p>Delete Automation removes its published content. Independently linked widgets remain. You can delete a standalone widget separately.</p>
 </details>
 <details>
   <summary>How do I get notifications?</summary>
-  <p>Tell your Agent when to notify you and what the alert should say. Allow notifications after signing in. Check your iPhone notification settings and Focus if alerts are missing. A program can send the same event key once per 24 hours. Each account can send up to 10 alerts per hour.</p>
-  <p>On supported versions, ask your Agent to add a website or app link to an alert or card. Tap it to open the destination. Your Agent can also set a tap to run a program action, such as acknowledging a reminder. A notification action is available once for 24 hours after creation. Only use links you trust. A local address requires access to that network and an app link needs a compatible app installed.</p>
+  <p>Tell your Agent when to notify you and what the alert should say. Allow notifications after signing in. Check your iPhone notification settings and Focus if alerts are missing. An automation can send the same event key once per 24 hours. Each account can send up to 10 alerts per hour.</p>
+  <p>On supported versions, ask your Agent to add a website or app link to an alert or widget. Tap it to open the destination. Your Agent can also set a tap to run an automation action, such as acknowledging a reminder. A notification action is available once for 24 hours after creation. Only use links you trust. A local address requires access to that network and an app link needs a compatible app installed.</p>
 </details>
 <details>
   <summary>Why hasn’t my widget updated?</summary>
-  <p>Open the program, make sure it’s enabled and check Run history. If the app is up to date, check the card selected in the widget and its display locations. The system schedules widget refreshes.</p>
+  <p>Check which widget is selected on your Home Screen and whether it needs to be enabled in the app. If it uses an automation, confirm the automation is enabled and check its Run history. The system schedules widget refreshes.</p>
 </details>
 <details>
   <summary>Why don’t I see the Dynamic Island?</summary>
-  <p>Check that your iPhone supports the Dynamic Island and allows Live Activities for OrbiPin. Make sure your card includes a Live Activity and its start time has arrived. Live Activities can also appear on the Lock Screen. Network conditions and system scheduling affect timing.</p>
+  <p>Check that your iPhone supports the Dynamic Island and allows Live Activities for OrbiPin. Make sure your widget includes a Live Activity and its start time has arrived. Live Activities can also appear on the Lock Screen. Network conditions and system scheduling affect timing.</p>
 </details>
 <details>
   <summary>What if I shared my connection prompt by mistake?</summary>
-  <p>Immediately revoke that Agent in Settings → Agents. Existing programs keep running. Check recent changes and credential approvals, disable suspicious programs and replace any exposed keys with the service that issued them.</p>
+  <p>Immediately revoke that Agent in Settings → Agents. Existing widgets and automations remain. Check recent changes and credential approvals, disable suspicious automations and replace any exposed keys with the service that issued them.</p>
 </details>
 <details>
-  <summary>What are the program limits?</summary>
-  <p>Each account supports 10 programs, 5 scheduled rules, 32 queued or running jobs and 128 display records including history. Fixed intervals start at 5 minutes. Each program can have 8 triggers and 128 state entries totaling up to 1 MiB.</p>
+  <summary>What are the cloud automation limits?</summary>
+  <p>Each account supports 10 automations, 5 scheduled rules, 32 queued or running jobs and 128 display records including history. Fixed intervals start at 5 minutes. Each automation can have 8 triggers and 128 state entries totaling up to 1 MiB.</p>
 </details>
 <details>
   <summary>How do I delete my account?</summary>

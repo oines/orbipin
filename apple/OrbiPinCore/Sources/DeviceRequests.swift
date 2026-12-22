@@ -28,9 +28,16 @@ public struct DeviceReceipt: Codable, Sendable, Equatable {
 }
 
 extension ManagementClient {
-    public func registerRequests(kinds: [String]) async throws {
-        struct Registration: Encodable { let version = 1; let kinds: [String] }
-        try await change("POST", "device/requests/register", Registration(kinds: kinds))
+    /// Supplying a quick list (even an empty one) opts this installation
+    /// into the multi-device protocol. Older clients send only version 1.
+    public func registerRequests(kinds: [String], quick: [String]? = nil) async throws {
+        struct Registration: Encodable {
+            let version: Int
+            let kinds: [String]
+            let quick: [String]?
+        }
+        let body = Registration(version: quick == nil ? 1 : 2, kinds: kinds, quick: quick)
+        try await change("POST", "device/requests/register", body)
     }
 
     public func pendingRequests() async throws -> [DeviceRequest] {

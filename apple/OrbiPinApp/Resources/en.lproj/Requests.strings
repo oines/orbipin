@@ -48,7 +48,7 @@
 "done" = "Done · %@";
 "partial" = "Completed %ld, skipped %ld, failed %ld";
 "storage" = "Couldn’t save the confirmation. No changes made.";
-"fromProgram" = "From program · %@";
+"fromProgram" = "From automation · %@";
 "fromAgent" = "From Agent · %@";
 "later" = "Review later";
 "shareWith" = "Share precise location with %@";
@@ -145,4 +145,13 @@
 "openOnly" = "Incomplete only";
 "tooLarge" = "Your selection exceeds 1 MB. Select fewer items or fields.";
 "agentShare" = "OrbiPin will send your selection to this Agent.";
-"programShare" = "This program can save or forward your selection as its permissions allow.";
+"programShare" = "This automation can save or forward your selection as its permissions allow.";
+"inspect" = "Review in OrbiPin";
+"approve" = "Approve";
+"quick" = "Approve simple requests in notifications";
+"quickExplanation" = "For individual events, reminders, alarms and timers with permission, Apple Push Notification service receives the sender, title and time. This information may appear on your Lock Screen. Approval requires unlocking your device.";
+"quickRetry" = "Setting not synced. Retry";
+"mapPreview" = "The requester will also receive the address and map image shown here when available.";
+"mapPending" = "Preparing the address and map image…";
+"mapOnly" = "Only the coordinates, accuracy and time are available.";
+"mapImage" = "Preview the shared map image";

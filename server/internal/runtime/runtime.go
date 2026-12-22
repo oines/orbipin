@@ -6,7 +6,10 @@ import (
 	"sync"
 
 	"github.com/MoeForge/moejs"
+	"github.com/orbipin/orbipin/skills"
 )
+
+var widgetUI = sync.OnceValues(func() (*moejs.Script, error) { return moejs.CompileScript("ui.js", skills.UI) })
 
 const (
 	DefaultMemoryLimit = 32 << 20
@@ -129,6 +132,13 @@ func (e *Engine) Run(ctx context.Context, spec RunSpec, host Host) error {
 	defer rt.ClearInterrupt()
 	// Module initialization executes user code and shares the hook's deadline.
 	return rt.RunContext(ctx, func(rt *moejs.Runtime) error {
+		ui, err := widgetUI()
+		if err != nil {
+			return err
+		}
+		if _, err = rt.RunScript(ui); err != nil {
+			return fmt.Errorf("initialize UI: %w", err)
+		}
 		if err := rt.Load(mod); err != nil {
 			return err
 		}
@@ -136,7 +146,13 @@ func (e *Engine) Run(ctx context.Context, spec RunSpec, host Host) error {
 		if err != nil {
 			return err
 		}
-		_, err = rt.Call(hook, arg)
-		return err
+		result, err := rt.Call(hook, arg)
+		if err != nil {
+			return err
+		}
+		if state, _, promise := moejs.PromiseResult(result); promise && state != moejs.PromiseFulfilled {
+			return fmt.Errorf("automation promise did not complete successfully")
+		}
+		return nil
 	})
 }

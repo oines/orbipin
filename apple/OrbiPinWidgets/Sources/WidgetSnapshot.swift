@@ -17,6 +17,11 @@ struct WidgetSnapshot {
             if let lastSync = store.lastSyncAt, lastSync > started {
                 return Self(surfaces: store.activeSurfaces(), confirmed: false)
             }
+            // Keep local intents on the same definition as the visible timeline.
+            if response.surfaces.contains(where: { $0.localWidget != nil }) || store.loadSurfaces().contains(where: { $0.localWidget != nil }) {
+                store.saveSurfaces(response.surfaces)
+                store.lastSyncAt = started
+            }
             return Self(surfaces: response.surfaces, confirmed: true)
         } catch OrbiPinError.server(status: 401, code: _, message: _) {
             return nil

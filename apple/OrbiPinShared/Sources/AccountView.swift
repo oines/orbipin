@@ -40,7 +40,30 @@ struct AccountView: View {
                     .environmentObject(links)
                     .id(session.management != nil)
             } else {
+                #if os(iOS)
+                NavigationStack {
+                    welcome
+                        .toolbar {
+                            ToolbarItemGroup(placement: .primaryAction) {
+                                #if canImport(AlarmKit)
+                                if #available(iOS 26, *) {
+                                    NavigationLink { ClockLibrary() } label: {
+                                        Label(String(localized: "title", table: "Clocks"), systemImage: "alarm")
+                                    }
+                                    .accessibilityIdentifier("welcome.clock")
+                                }
+                                #endif
+                                NavigationLink { DevicePermissionsView() } label: {
+                                    Label("manage.permissions", systemImage: "hand.raised")
+                                }
+                                .accessibilityIdentifier("welcome.permissions")
+                            }
+                        }
+                }
+                .tint(AppStyle.brand)
+                #else
                 welcome
+                #endif
             }
         }
         .overlay(alignment: .bottom) {

@@ -48,7 +48,7 @@
 "done" = "已完成 · %@";
 "partial" = "已完成 %ld 项，跳过 %ld 项，失败 %ld 项";
 "storage" = "无法保存确认记录，未执行操作。";
-"fromProgram" = "来自程序 · %@";
+"fromProgram" = "来自自动化 · %@";
 "fromAgent" = "来自 Agent · %@";
 "later" = "稍后处理";
 "shareWith" = "向 %@ 分享精准位置";
@@ -145,4 +145,13 @@
 "openOnly" = "仅未完成";
 "tooLarge" = "选中的内容超过 1 MB，请减少条目或分享字段。";
 "agentShare" = "选中的内容将经 OrbiPin 分享给该 Agent。";
-"programShare" = "该程序可按其权限保存或转发你选中的内容。";
+"programShare" = "此自动化可在授权范围内保存或转发你选中的内容。";
+"inspect" = "打开 OrbiPin 查看";
+"approve" = "批准";
+"quick" = "在通知中批准简单请求";
+"quickExplanation" = "已授权的单项日程、提醒事项、闹钟和计时器请求可直接批准。发起者、标题和时间会经 Apple 推送服务发送，可能在锁屏显示。批准需要解锁设备。";
+"quickRetry" = "设置尚未同步，轻点重试";
+"mapPreview" = "将一起分享这里显示的地址或地图快照。";
+"mapPending" = "正在准备地址和地图快照…";
+"mapOnly" = "当前只能分享坐标、精度和时间。";
+"mapImage" = "查看将分享的地图快照";

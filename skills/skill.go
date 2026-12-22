@@ -2,8 +2,9 @@ package skills
 
 import (
 	"crypto/sha256"
-	_ "embed"
+	"embed"
 	"fmt"
+	"io/fs"
 	"strings"
 )
 
@@ -11,7 +12,34 @@ import (
 var Template string
 
 // Revision identifies the instructions, independent of the host and caller's token.
-var Revision = fmt.Sprintf("%x", sha256.Sum256([]byte(Template)))[:16]
+//
+//go:embed references/*.md examples/*.json ui.js widget.js
+var files embed.FS
+
+var Revision = revision()
+
+func revision() string {
+	digest := sha256.New()
+	digest.Write([]byte(Template))
+	_ = fs.WalkDir(files, ".", func(path string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			data, _ := files.ReadFile(path)
+			fmt.Fprintf(digest, "%s\x00%d\x00", path, len(data))
+			digest.Write(data)
+		}
+		return err
+	})
+	return fmt.Sprintf("%x", digest.Sum(nil))[:16]
+}
+
+func Reference(name string) string {
+	data, _ := files.ReadFile("references/" + name)
+	return string(data)
+}
+
+// Only the embedded public reference tree is reachable here. Never render
+// credentials into a reference or example.
+func Resource(path string) ([]byte, error) { return files.ReadFile(path) }
 
 func Render(baseURL string) string {
 	return render(baseURL, "Use the agent token provided by the user as `ORBIPIN_TOKEN`.")
@@ -31,3 +59,9 @@ func render(baseURL, credentials string) string {
 		"{{ORBIPIN_AUTH}}", credentials,
 	).Replace(Template)
 }
+
+//go:embed ui.js
+var UI string
+
+//go:embed widget.js
+var WidgetBridge string

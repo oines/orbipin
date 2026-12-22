@@ -254,7 +254,14 @@ func TestSkillFocusExamplePublishesAndExpires(t *testing.T) {
 	e := newTestEnv(t)
 	agent := e.newAgentToken("focus")
 	_, phone := e.pairDevice()
-	status, doc := e.raw("GET", "/s/"+agent+"/SKILL.md", "", nil)
+	status, index := e.raw("GET", "/s/"+agent+"/SKILL.md", "", nil)
+	if status != 200 || !bytes.Contains(index, []byte("/references/live-activities.md")) {
+		t.Fatal("layout reference missing")
+	}
+	status, doc := e.raw("GET", "/references/live-activities.md", "", nil)
+	if bytes.Contains(doc, []byte(agent)) {
+		t.Fatal("public reference leaked token")
+	}
 	_, example, found := strings.Cut(string(doc), "## One program, different layouts")
 	if status != 200 || !found {
 		t.Fatal("private skill has no layout example")

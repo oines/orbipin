@@ -67,7 +67,7 @@ jobs:
           }
           go=$(changed .github/workflows/ci.yml .github/workflows/deploy.yml go.mod go.sum Makefile server skills protocol examples deploy)
           tooling=$(changed .github/workflows/ci.yml .github/workflows/apple-checks.yml .github/workflows/apple-release.yml apple protocol)
-          apple=$(changed .github/workflows/apple-checks.yml apple protocol ':(exclude)apple/scripts' ':(exclude)apple/store' \
+          apple=$(changed .github/workflows/apple-checks.yml apple protocol skills/ui.js skills/widget.js ':(exclude)apple/scripts' ':(exclude)apple/store' \
             ':(glob,exclude)apple/**/*.md' ':(glob,exclude)protocol/**/*.md')
           # main has a separate Apple checks workflow. A slow simulator must
           # never hold the ordered production queue for a later server push.
@@ -78,7 +78,7 @@ jobs:
           if [[ -n "$BASE" ]]; then
             hosted=$(changed .github/workflows/deploy.yml deploy/build.sh deploy/release.py deploy/preview/build.sh deploy/sandbox/config.json \
               go.mod go.sum server/cmd/orbipin server/cmd/orbipin-sandboxd server/cmd/orbipin-runner server/cmd/orbipin-check server/cmd/orbipin-stats \
-              server/internal skills/SKILL.md skills/skill.go \
+              server/internal skills \
               ':(exclude)server/**/*_test.go' ':(exclude)server/**/testdata/**' \
               ':(exclude)server/**/*.md' ':(exclude)server/internal/store/maintenance')
           fi

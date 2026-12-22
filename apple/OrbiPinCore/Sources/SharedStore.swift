@@ -106,6 +106,12 @@ public final class SharedStore: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         if let data = try? JSONEncoder().encode(surfaces) {
+            if self === SharedStore.shared {
+                let ids = Set(surfaces.map(\.id))
+                for previous in decodeLocked() where previous.localWidget != nil && !ids.contains(previous.id) {
+                    WidgetRuntime.discard(previous.id)
+                }
+            }
             defaults.set(data, forKey: Keys.surfaces)
         }
     }
@@ -138,6 +144,7 @@ public final class SharedStore: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         var list = decodeLocked()
+        if self === SharedStore.shared { WidgetRuntime.discard(id) }
         list.removeAll { $0.id == id }
         encodeLocked(list)
     }
@@ -155,6 +162,7 @@ public final class SharedStore: @unchecked Sendable {
     }
 
     public func clearAll() {
+        if self === SharedStore.shared { WidgetRuntime.clear() }
         clearCredentials()
         images?.clear()
         lock.lock()

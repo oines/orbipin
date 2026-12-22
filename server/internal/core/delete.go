@@ -31,5 +31,6 @@ func (s *Service) DeleteProgram(id string) error {
 	}
 	s.cardsChanged()
 	s.publish(map[string]any{"type": "program.deleted", "programId": id})
+	s.RequestsChanged()
 	return nil
 }

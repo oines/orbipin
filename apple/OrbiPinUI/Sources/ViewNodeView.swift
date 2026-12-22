@@ -34,9 +34,13 @@ struct NodeView: View {
     }
 
     var body: some View {
-        content
-            .padding(CGFloat(node.common.padding ?? 0))
-            .modifier(FrameModifier(spec: frameSpec, alignment: frameAlignment))
+        if let widget = node.widget {
+            WidgetNodeView(node: widget, env: env)
+        } else {
+            content
+                .padding(CGFloat(node.common.padding ?? 0))
+                .modifier(FrameModifier(spec: frameSpec, alignment: frameAlignment))
+        }
     }
 
     private var frameAlignment: Alignment {

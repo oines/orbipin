@@ -141,7 +141,7 @@ func TestProgramDescriptionsInManifest(t *testing.T) {
 func skillJSONExample(t *testing.T, heading string) string {
 	t.Helper()
 	// Windows checkouts may embed the Markdown with CRLF line endings.
-	document := strings.ReplaceAll(skills.Template, "\r\n", "\n")
+	document := strings.ReplaceAll(skills.Reference("live-activities.md")+skills.Reference("automations.md")+skills.Reference("runtime.md")+skills.Reference("ui.md"), "\r\n", "\n")
 	_, tail, _ := strings.Cut(document, heading)
 	_, body, _ := strings.Cut(tail, "```json\n")
 	data, _, ok := strings.Cut(body, "\n```")

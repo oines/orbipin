@@ -74,51 +74,61 @@ struct AgentEnrollment: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                Text("agents.add").font(.title2.bold())
+        NavigationStack {
+            Form {
                 if let prompt {
-                    Label(name, systemImage: "checkmark.circle.fill").foregroundStyle(AppStyle.brand)
-                    Text("agents.once").foregroundStyle(.secondary)
-                    DisclosureGroup("agents.preview") {
-                        Text(verbatim: prompt).font(.footnote).textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 10)
+                    Section {
+                        Label(trimmed, systemImage: "checkmark.circle.fill").foregroundStyle(AppStyle.brand)
+                        DisclosureGroup("agents.preview") {
+                            Text(verbatim: prompt).font(.footnote).textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 8)
+                        }
+                    } footer: { Text("agents.once") }
+                    Section {
+                        Button {
+                            Clipboard.copy(prompt, sensitive: true)
+                            copied = true
+                        } label: {
+                            Label(LocalizedStringKey(copied ? "common.copied" : "agents.copy"),
+                                  systemImage: copied ? "checkmark" : "doc.on.doc")
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                        }
                     }
-                    Button {
-                        Clipboard.copy(prompt, sensitive: true)
-                        copied = true
-                    } label: {
-                        Label(LocalizedStringKey(copied ? "common.copied" : "agents.copy"),
-                              systemImage: copied ? "checkmark" : "doc.on.doc")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.borderedProminent).controlSize(.large)
                 } else {
-                    TextField("agents.name", text: $name)
-                        .textFieldStyle(.roundedBorder).controlSize(.large).focused($focused)
-                        .onSubmit { focused = false }
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("agents.scope")
-                            .foregroundStyle(.secondary)
+                    Section {
+                        TextField("agents.name", text: $name).focused($focused)
+                            .onSubmit { focused = false }
+                    } footer: { Text("agents.scope") }
+                    Section {
                         Link("links.privacy", destination: OrbiPinClient.serviceURL.appending(path: "privacy"))
+                    } footer: { Text("agents.trust") }
+                    Section {
+                        Button(action: create) {
+                            if busy { ProgressView().frame(maxWidth: .infinity) }
+                            else { Text("agents.generate").frame(maxWidth: .infinity, minHeight: 44) }
+                        }
+                        .disabled(trimmed.isEmpty)
                     }
-                    .font(.callout)
-                    .fixedSize(horizontal: false, vertical: true)
-                    Button(action: create) {
-                        if busy { ProgressView().frame(maxWidth: .infinity) }
-                        else { Text("agents.generate").frame(maxWidth: .infinity) }
-                    }
-                    .buttonStyle(.borderedProminent).controlSize(.large)
-                    .disabled(trimmed.isEmpty)
                 }
-                Button { dismiss() } label: {
-                    Text(LocalizedStringKey(prompt == nil ? "common.cancel" : "common.done"))
-                        .frame(maxWidth: .infinity, minHeight: 36)
-                }
-                .buttonStyle(.borderless)
             }
-            .padding(26).disabled(busy)
+            .formStyle(.grouped)
+            .navigationTitle(LocalizedStringKey(prompt == nil ? "agents.add" : "agents.connection"))
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                if prompt == nil {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("common.cancel") { dismiss() }
+                    }
+                } else {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("common.done") { dismiss() }
+                    }
+                }
+            }
         }
+        .disabled(busy)
         .onAppear { focused = true }
         .interactiveDismissDisabled(busy || (prompt != nil && !copied))
         .managementError($error)

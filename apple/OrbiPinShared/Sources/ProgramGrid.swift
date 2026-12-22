@@ -1,106 +1,242 @@
 import OrbiPinCore
 import OrbiPinUI
 import SwiftUI
+import UniformTypeIdentifiers
 
-/// A program stays on the shelf between runs, including programs with no visible output.
-struct ProgramGrid: View {
-    let programs: [AutomationProgram]
-    let cards: [Card]
-    let session: DeviceSession
-    let openProgram: (String) -> Void
-    let openCard: (String) -> Void
+/// Presentation order belongs to the device. Keep unknown widgets in the
+/// server's order, after those the user explicitly positioned.
+private struct WidgetOrder: DynamicProperty {
+    @AppStorage private var data: Data
 
-    private let columns = [GridItem(.adaptive(minimum: 330), spacing: 16, alignment: .top)]
-
-    var body: some View {
-        let standalone = cards.filter { $0.primary.programId == nil }
-        let ids = Set(programs.map(\.id))
-        // Widgets arrive independently. Keep cached controls available while reconnecting.
-        let pending = cards.filter { $0.primary.programId.map { !ids.contains($0) } ?? false }
-        LazyVGrid(columns: columns, spacing: 16) {
-            ForEach(programs) { program in
-                let outputs = program.cards(in: cards)
-                ProgramTile(title: program.title(in: cards), symbol: program.icon(in: cards),
-                            enabled: program.enabled, schedule: program.schedule, outputs: outputs,
-                            session: session) { openProgram(program.id) }
-            }
-            ForEach(pending) { card in
-                tile(card)
-            }
-        }
-        if !standalone.isEmpty {
-            if !programs.isEmpty || !pending.isEmpty {
-                Text("cards.standalone").font(.headline).padding(.top, 6)
-                    .accessibilityAddTraits(.isHeader)
-            }
-            LazyVGrid(columns: columns, spacing: 16) {
-                ForEach(standalone) { card in tile(card) }
-            }
-        }
+    init(device: String?) {
+        _data = AppStorage(wrappedValue: Data(), "home.widgetOrder." + (device ?? "local"))
     }
 
-    private func tile(_ card: Card) -> some View {
-        ProgramTile(title: card.title, symbol: OrbiSymbol.name(card.primary.cardSymbol, fallback: "rectangle.stack"),
-                    enabled: card.primary.programDisabled != true, schedule: nil, outputs: [card],
-                    session: session) { openCard(card.id) }
+    func ordered(_ cards: [Card]) -> [Card] {
+        guard let ids = try? JSONDecoder().decode([String].self, from: data), !ids.isEmpty else { return cards }
+        var remaining = Dictionary(uniqueKeysWithValues: cards.map { ($0.id, $0) })
+        return ids.compactMap { remaining.removeValue(forKey: $0) } + cards.filter { remaining[$0.id] != nil }
+    }
+
+    func save(_ cards: [Card]) {
+        if let encoded = try? JSONEncoder().encode(cards.map(\.id)) { data = encoded }
     }
 }
 
-private struct ProgramTile: View {
-    let title: String
-    let symbol: String
-    let enabled: Bool
-    let schedule: String?
-    let outputs: [Card]
-    let session: DeviceSession
-    let open: () -> Void
+struct WidgetOrderList: View {
+    @ObservedObject var session: DeviceSession
+    private var order: WidgetOrder
+
+    init(session: DeviceSession) {
+        self.session = session
+        order = WidgetOrder(device: session.store.deviceId)
+    }
 
     var body: some View {
-        let card = outputs.first(where: { !$0.paused }) ?? outputs.first
-        VStack(alignment: .leading, spacing: 10) {
-            Button(action: open) {
-                HStack(spacing: 11) {
-                    Image(systemName: symbol)
-                        .font(.headline)
-                        .foregroundStyle(enabled ? AppStyle.brand : .secondary)
-                        .frame(width: 36, height: 36)
-                        .background((enabled ? AppStyle.brand : Color.secondary).opacity(0.12),
-                                    in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-                        .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(verbatim: title).font(.headline).multilineTextAlignment(.leading)
-                        Group {
-                            if !enabled {
-                                Text("disabled", tableName: "Automations")
-                            } else if card?.paused == true {
-                                Text("card.paused")
-                            } else if card == nil, let schedule {
-                                Text(verbatim: schedule)
-                            }
-                        }.font(.subheadline).foregroundStyle(.secondary)
-                    }
-                    Spacer(minLength: 0)
-                    if outputs.count > 1 {
-                        Label("\(outputs.count)", systemImage: "square.stack")
-                            .font(.footnote).foregroundStyle(.secondary)
-                    }
-                    Image(systemName: "chevron.forward")
-                        .font(.footnote.bold()).foregroundStyle(.tertiary).accessibilityHidden(true)
-                }
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
+        let cards = order.ordered(session.cards)
+        List {
+            ForEach(cards) { card in
+                Label(card.title, systemImage: card.widgetSymbol)
             }
-            .buttonStyle(.plain)
-            if enabled, let card, !card.paused {
-                if card.title != title {
-                    Text(verbatim: card.title).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
-                }
-                InteractiveContent(card: card, session: session)
-                    .id(card.primary.id)
-                    .padding(.bottom, 6)
+            .onMove { positions, destination in
+                var arranged = cards
+                arranged.move(fromOffsets: positions, toOffset: destination)
+                order.save(arranged)
             }
         }
-        .padding(.horizontal, 18).padding(.vertical, 13)
+        #if os(iOS)
+        .environment(\.editMode, .constant(.active))
+        #endif
+        .navigationTitle("widgets.sort")
+    }
+}
+
+/// A local drag never exports a surface id, contents, or credentials. Keep the
+/// previous order persisted until the user actually drops the lifted tile.
+private final class WidgetDragProvider: NSItemProvider {
+    var onEnd: (() -> Void)?
+    deinit { onEnd?() }
+}
+
+private struct WidgetMove: DropDelegate {
+    static let type = "com.orbipin.widget-order"
+    let destination: String
+    @Binding var lifted: String?
+    @Binding var draft: [String]?
+    let save: () -> Void
+    let reducedMotion: Bool
+
+    func validateDrop(info: DropInfo) -> Bool { lifted != nil }
+
+    func dropEntered(info: DropInfo) {
+        guard let lifted, destination != lifted, var current = draft,
+              let from = current.firstIndex(of: lifted),
+              let to = current.firstIndex(of: destination) else { return }
+        current.move(fromOffsets: IndexSet(integer: from), toOffset: to > from ? to + 1 : to)
+        withAnimation(reducedMotion ? nil : .snappy(duration: 0.25)) { draft = current }
+    }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        DropProposal(operation: .move)
+    }
+
+    func performDrop(info: DropInfo) -> Bool {
+        guard lifted != nil else { return false }
+        save()
+        lifted = nil
+        draft = nil
+        return true
+    }
+}
+
+struct WidgetGrid: View {
+    @Environment(\.accessibilityReduceMotion) private var reducedMotion
+    @State private var lifted: String?
+    @State private var draft: [String]?
+    @State private var dragID = UUID()
+
+    private func displayed(_ cards: [Card]) -> [Card] {
+        guard let draft else { return cards }
+        let ranks = Dictionary(uniqueKeysWithValues: draft.enumerated().map { ($1,$0) })
+        return cards.sorted { (ranks[$0.id] ?? .max) < (ranks[$1.id] ?? .max) }
+    }
+
+    private func beginDrag(_ id: String, cards: [Card]) -> NSItemProvider {
+        let provider = WidgetDragProvider()
+        let key = UUID()
+        dragID = key
+        draft = cards.map(\.id)
+        lifted = id
+        provider.registerDataRepresentation(forTypeIdentifier: WidgetMove.type, visibility: .ownProcess) { finish in
+            finish(Data([1]), nil)
+            return nil
+        }
+        provider.onEnd = {
+            DispatchQueue.main.async {
+                if key == dragID { lifted = nil; draft = nil }
+            }
+        }
+        return provider
+    }
+
+    @ObservedObject var session: DeviceSession
+    let open: (String) -> Void
+    private var order: WidgetOrder
+
+    init(session: DeviceSession, open: @escaping (String) -> Void) {
+        self.session = session
+        self.open = open
+        order = WidgetOrder(device: session.store.deviceId)
+    }
+
+    var body: some View {
+        let cards = displayed(order.ordered(session.cards))
+        VStack(spacing: 10) {
+            HStack {
+                Text("widgets.all").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                Spacer()
+                if cards.count > 1 {
+                    NavigationLink(value: LibraryRoute.sort) {
+                        Label("widgets.sort", systemImage: "arrow.up.arrow.down")
+                            .labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44)
+                    }
+                    .accessibilityIdentifier("widgets.sort")
+                    .buttonStyle(.borderless)
+                }
+            }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 278), spacing: 16, alignment: .top)], spacing: 16) {
+                ForEach(cards) { card in
+                    let tile = WidgetTile(card: card, session: session) { open(card.id) }
+                    if cards.count > 1 {
+                        tile
+                            .contentShape(.dragPreview, RoundedRectangle(cornerRadius: 22, style: .continuous))
+                            .onDrag { beginDrag(card.id, cards: cards) }
+                            .opacity(lifted == card.id ? 0.42 : 1)
+                            .onDrop(of: [WidgetMove.type], delegate: WidgetMove(
+                                destination: card.id, lifted: $lifted, draft: $draft,
+                                save: { order.save(displayed(session.cards)) }, reducedMotion: reducedMotion))
+                    } else {
+                        tile
+                    }
+                }
+            }
+        }
+    }
+}
+
+extension Card {
+    var widgetSymbol: String {
+        OrbiSymbol.name(primary.cardSymbol, fallback: primary.presentations.contains(.widget)
+                        ? "square.grid.2x2" : "waveform.path.ecg")
+    }
+
+    var linkedAutomationID: String? { primary.localWidget?.automationId ?? primary.programId }
+
+    var editPrompt: String {
+        if let program = primary.programId {
+            return previewText("edit.output \(id) \(program)")
+        }
+        if primary.localWidget != nil {
+            return previewText("edit.local \(primary.id)")
+        }
+        return previewText("edit.prompt \(id)")
+    }
+}
+
+private struct WidgetTile: View {
+    let card: Card
+    let session: DeviceSession
+    let open: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top, spacing: 4) {
+                Button(action: open) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Image(systemName: card.widgetSymbol).foregroundStyle(AppStyle.brand)
+                            .dynamicTypeSize(...DynamicTypeSize.xxxLarge).accessibilityHidden(true)
+                        Text(verbatim: card.title).font(.headline).multilineTextAlignment(.leading)
+                        if !typeSize.isAccessibilitySize {
+                            Image(systemName: "chevron.forward").font(.caption.bold())
+                                .foregroundStyle(.tertiary).accessibilityHidden(true)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                WidgetMenu(card: card, session: session)
+            }
+            if card.paused {
+                Label(card.primary.programDisabled == true ? previewText("program.disabled")
+                      : String(localized: "card.paused"), systemImage: "pause.circle")
+                    .font(.subheadline).foregroundStyle(.secondary)
+            } else {
+                InteractiveContent(card: card, session: session, onOpen: open)
+                    .id(card.primary.id)
+                    .modifier(WidgetContentFit())
+            }
+        }
+        .padding(.leading, 16).padding(.trailing, 12).padding(.top, 6).padding(.bottom, 16)
         .background(AppStyle.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+    }
+}
+
+/// Legacy layouts such as a contribution grid can have a hard minimum width.
+/// Keep the chrome and its hit targets aligned. Only scale the overflowing body.
+struct WidgetContentFit: ViewModifier {
+    @State private var extent: CGSize = .zero
+    @State private var available: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        let factor = available > 0 && extent.width > available ? available / extent.width : 1
+        content
+            .fixedSize(horizontal: false, vertical: true)
+            .onGeometryChange(for: CGSize.self, of: { $0.size }) { extent = $0 }
+            .scaleEffect(factor, anchor: .top)
+            .frame(height: factor < 1 ? extent.height * factor : nil, alignment: .top)
+            .frame(minWidth: 0, maxWidth: .infinity)
+            .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { available = $0 }
     }
 }

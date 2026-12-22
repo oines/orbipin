@@ -1,0 +1,1263 @@
+{
+  "alarm.cancel": {
+    "group": "alarms",
+    "params": {
+      "id": "string"
+    },
+    "required": [
+      "id"
+    ],
+    "batch": true,
+    "notes": "Cancel the schedule.",
+    "remote": true,
+    "local": true,
+    "foreground": false,
+    "permission": "alarms",
+    "minIOS": "26"
+  },
+  "alarm.create": {
+    "group": "alarms",
+    "params": {
+      "at": "RFC3339",
+      "snoozeMinutes": "integer 0..1440",
+      "time": "HH:mm",
+      "title": "string",
+      "weekdays": "integers 1..7 (Sunday=1)"
+    },
+    "required": [
+      "title"
+    ],
+    "batch": true,
+    "notes": "Use at for one instant OR time for local HH:mm, optionally with repeating weekdays.",
+    "remote": true,
+    "local": true,
+    "foreground": false,
+    "permission": "alarms",
+    "minIOS": "26"
+  },
+  "alarm.snooze": {
+    "group": "alarms",
+    "params": {
+      "id": "string"
+    },
+    "required": [
+      "id"
+    ],
+    "batch": true,
+    "notes": "Snooze an alerting alarm with configured snooze.",
+    "remote": true,
+    "local": true,
+    "foreground": false,
+    "permission": "alarms",
+    "minIOS": "26"
+  },
+  "alarm.stop": {
+    "group": "alarms",
+    "params": {
+      "id": "string"
+    },
+    "required": [
+      "id"
+    ],
+    "batch": true,
+    "notes": "Stop this ringing occurrence.",
+    "remote": true,
+    "local": true,
+    "foreground": false,
+    "permission": "alarms",
+    "minIOS": "26"
+  },
+  "alarm.update": {
+    "group": "alarms",
+    "params": {
+      "at": "RFC3339",
+      "id": "string",
+      "snoozeMinutes": "integer 0..1440",
+      "time": "HH:mm",
+      "title": "string",
+      "weekdays": "integers 1..7 (Sunday=1)"
+    },
+    "required": [
+      "id"
+    ],
+    "batch": true,
+    "notes": "Reschedule an OrbiPin alarm.",
+    "remote": true,
+    "local": true,
+    "foreground": false,
+    "permission": "alarms",
+    "minIOS": "26"
+  },
+  "alarms.list": {
+    "group": "alarms",
+    "params": {},
+    "batch": false,
+    "notes": "Only alarms scheduled by OrbiPin on this device.",
+    "remote": true,
+    "local": true,
+    "foreground": false,
+    "permission": "alarms",
+    "minIOS": "26"
+  },
+  "bluetooth.connect": {
+    "group": "bluetooth",
+    "params": {
+      "id": "string"
+    },
+    "required": [
+      "id"
+    ],
+    "batch": false,
+    "notes": "Connect to a previously discovered BLE peripheral.",
+    "remote": false,
+    "local": true,
+    "foreground": true,
+    "permission": "bluetooth",
+    "minIOS": "17"
+  },
+  "bluetooth.discover": {
+    "group": "bluetooth",
+    "params": {
+      "service": "Bluetooth UUID"
+    },
+    "required": [
+      "service"
+    ],
+    "batch": false,
+    "notes": "Short BLE scan restricted to a service UUID.",
+    "remote": false,
+    "local": true,
+    "foreground": true,
+    "permission": "bluetooth",
+    "minIOS": "17"
+  },
+  "bluetooth.read": {
+    "group": "bluetooth",
+    "params": {
+      "characteristic": "Bluetooth UUID",
+      "id": "string",
+      "service": "Bluetooth UUID"
+    },
+    "required": [
+      "id",
+      "service",
+      "characteristic"
+    ],
+    "batch": false,
+    "notes": "Read a BLE characteristic as hex.",
+    "remote": false,
+    "local": true,
+    "foreground": true,
+    "permission": "bluetooth",
+    "minIOS": "17"
+  },
+  "bluetooth.write": {
+    "group": "bluetooth",
+    "params": {
+      "characteristic": "Bluetooth UUID",
+      "hex": "hexadecimal string",
+      "id": "string",
+      "service": "Bluetooth UUID"
+    },
+    "required": [
+      "id",
+      "service",
+      "characteristic",
+      "hex"
+    ],
+    "batch": false,
+    "notes": "Write with response to a BLE characteristic.",
+    "remote": false,
+    "local": true,
+    "foreground": true,
+    "permission": "bluetooth",
+    "minIOS": "17"
+  },
+  "calendar.availability": {
+    "group": "calendar",
+    "params": {
+      "calendarIds": "string[]",
+      "from": "RFC3339",
+      "minMinutes": "integer 1..525600",
+      "to": "RFC3339"
+    },
+    "required": [
+      "from",
+      "to"
+    ],
+    "batch": false,
+    "notes": "Free intervals in [from,to). Excludes cancelled/free events from busy time.",
+    "remote": true,
+    "local": true,
+    "foreground": false,
+    "permission": "calendar",
+    "minIOS": "17"
+  },
+  "calendar.event.create": {
+    "group": "calendar",
+    "params": {
+      "alerts": "alert[]",
+      "allDay": "boolean",
+      "availability": "busy|free|tentative|unavailable",
+      "calendarId": "string",
+      "end": "RFC3339",
+      "latitude": "number",
+      "location": "string",
+      "longitude": "number",
+      "notes": "string",
+      "recurrence": "rule or null",
+      "start": "RFC3339",
+      "timeZone": "IANA time zone",
+      "title": "string",
+      "url": "HTTP(S) URL"
+    },
+    "required": [
+      "title",
+      "start",
+      "end"
+    ],
+    "batch": true,
+    "notes": "Defaults to the user's calendar. Use exclusive end for all-day events.",
+    "remote": true,
+    "local": true,
+    "foreground": false,
+    "permission": "calendar",
+    "minIOS": "17"
+  },
+  "calendar.event.delete": {
+    "group": "calendar",
+    "params": {
+      "id": "string",
+      "scope": "this|future"
+    },
+    "required": [
+      "id"
+    ],
+    "batch": true,
+    "notes": "Default this occurrence only.",
+    "remote": true,
+    "local": true,
+    "foreground": false,
+    "permission": "calendar",
+    "minIOS": "17"
+  },
+  "calendar.event.update": {
+    "group": "calendar",
+    "params": {
+      "alerts": "alert[]",
+      "allDay": "boolean",
+      "availability": "busy|free|tentative|unavailable",
+      "calendarId": "string",
+      "end": "RFC3339",
+      "id": "string",
+      "latitude": "number",
+      "location": "string",
+      "longitude": "number",
+      "notes": "string",
+      "recurrence": "rule or null",
+      "scope": "this|future",
+      "start": "RFC3339",
+      "timeZone": "IANA time zone",
+      "title": "string",
+      "url": "HTTP(S) URL"
+    },
+    "required": [
+      "id"
+    ],
+    "batch": true,
+    "notes": "Patch only supplied fields. Replace alerts with an array, [] clears. Null clears recurrence.",
+    "remote": true,
+    "local": true,
+    "foreground": false,
+    "permission": "calendar",
+    "minIOS": "17"
+  },
+  "calendar.events.query": {
+    "group": "calendar",
+    "params": {
+      "calendarIds": "string[]",
+      "fields": "string[]",
+      "from": "RFC3339",
+      "limit": "integer 1..100 (default 50)",
+      "query": "string",
+      "to": "RFC3339"
+    },
+    "required": [
+      "from",
+      "to"
+    ],
+    "batch": false,
+    "notes": "Window [from,to), up to four years. Returns matching occurrences with opaque IDs; request only needed fields.",
+    "remote": true,
+    "local": true,
+    "foreground": false,
+    "permission": "calendar",
+    "minIOS": "17"
+  },
+  "calendar.list": {
+    "group": "calendar",
+    "params": {},
+    "batch": false,
+    "notes": "Read calendar IDs, names and write access.",
+    "remote": true,
+    "local": true,
+    "foreground": false,
+    "permission": "calendar",
+    "minIOS": "17"
+  },
+  "camera.capture": {
+    "group": "files",
+    "params": {},
+    "batch": false,
+    "notes": "Capture a photo with the system camera. Returns a local reference.",
+    "remote": false,
+    "local": true,
+    "foreground": true,
+    "permission": "camera",
+    "minIOS": "17"
+  },
+  "clipboard.copy": {
+    "group": "interaction",
+    "params": {
+      "text": "string"
+    },
+    "required": [
+      "text"
+    ],
+    "batch": false,
+    "notes": "Write plain text to the system pasteboard.",
+    "remote": false,
+    "local": true,
+    "foreground": true,
+    "minIOS": "17"
+  },
+  "clipboard.paste": {
+    "group": "interaction",
+    "params": {},
+    "batch": false,
+    "notes": "Read text after the user confirms the system Paste control.",
+    "remote": false,
+    "local": true,
+    "foreground": true,
+    "minIOS": "17"
+  },
+  "contacts.pick": {
+    "group": "communication",
+    "params": {},
+    "batch": false,
+    "notes": "System picker for one contact. No contact database access.",
+    "remote": false,
+    "local": true,
+    "foreground": true,
+    "minIOS": "17"
+  },
+  "device.battery": {
+    "group": "device",
+    "params": {},
+    "batch": false,
+    "notes": "Battery level (0..1 or null), charging state and Low Power Mode.",
+    "remote": false,
+    "local": true,
+    "foreground": false,
+    "minIOS": "17"
+  },
+  "device.info": {
+    "group": "device",
+    "params": {},
+    "batch": false,
+    "notes": "OS version, generic model, language and time zone. No device identifier.",
+    "remote": false,
+    "local": true,
+    "foreground": false,
+    "minIOS": "17"
+  },
+  "device.network": {
+    "group": "device",
+    "params": {},
+    "batch": false,
+    "notes": "Network path status and interface class, not an Internet reachability test.",
+    "remote": false,
+    "local": true,
+    "foreground": false,
+    "minIOS": "17"
+  },
+  "device.storage": {
+    "group": "device",
+    "params": {},
+    "batch": false,
+    "notes": "Displays disk capacity only on this device. Returns displayed status, never capacity.",
+    "remote": false,
+    "local": true,
+    "foreground": true,
+    "minIOS": "17"
+  },
+  "files.export": {
+    "group": "files",
+    "params": {
+      "base64": "base64 data",
+      "filename": "string",
+      "reference": "string"
+    },
+    "required": [
+      "filename"
+    ],
+    "batch": false,
+    "notes": "Choose a destination. Pass either a reference or inline base64.",
+    "remote": false,
+    "local": true,
+    "foreground": true,
+    "minIOS": "17"
+  },
+  "files.pick": {
+    "group": "files",
+    "params": {},
+    "batch": false,
+    "notes": "Choose one file (up to 2 MiB). Returns reference; also base64 when \u003c= 40 KiB.",
+    "remote": false,
+    "local": true,
+    "foreground": true,
+    "minIOS": "17"
+  },
+  "haptics.play": {
+    "group": "interaction",
+    "params": {
+      "style": "string"
+    },
+    "batch": false,
+    "notes": "Feedback style light, medium, heavy, success, warning or error. Hardware dependent.",
+    "remote": false,
+    "local": true,
+    "foreground": true,
+    "minIOS": "17"
+  },
+  "health.query": {
+    "group": "health",
+    "params": {
+      "from": "RFC3339",
+      "limit": "integer 1..100 (default 50)",
+      "metric": "string",
+      "to": "RFC3339"
+    },
+    "required": [
+      "metric",
+      "from",
+      "to"
+    ],
+    "batch": false,
+    "notes": "Samples for steps, distance, energy, heartRate or water.",
+    "remote": false,
+    "local": true,
+    "foreground": true,
+    "permission": "health",
+    "minIOS": "17"
+  },
+  "health.statistics": {
+    "group": "health",
+    "params": {
+      "from": "RFC3339",
+      "metric": "string",
+      "to": "RFC3339"
+    },
+    "required": [
+      "metric",
+      "from",
+      "to"
+    ],
+    "batch": false,
+    "notes": "Total or average over a date interval.",
+    "remote": false,
+    "local": true,
+    "foreground": true,
+    "permission": "health",
+    "minIOS": "17"
+  },
+  "health.water": {
+    "group": "health",
+    "params": {
+      "at": "RFC3339",
+      "milliliters": "integer 1..10000"
+    },
+    "required": [
+      "milliliters"
+    ],
+    "batch": false,
+    "notes": "Record dietary water.",
+    "remote": false,
+    "local": true,
+    "foreground": true,
+    "permission": "health",
+    "minIOS": "17"
+  },
+  "health.workouts": {
+    "group": "health",
+    "params": {
+      "from": "RFC3339",
+      "limit": "integer 1..100 (default 50)",
+      "to": "RFC3339"
+    },
+    "required": [
+      "from",
+      "to"
+    ],
+    "batch": false,
+    "notes": "List workouts and duration.",
+    "remote": false,
+    "local": true,
+    "foreground": true,
+    "permission": "health",
+    "minIOS": "17"
+  },
+  "home.accessories": {
+    "group": "home",
+    "params": {},
+    "batch": false,
+    "notes": "List homes, accessories and characteristics.",
+    "remote": false,
+    "local": true,
+    "foreground": true,
+    "permission": "home",
+    "minIOS": "17"
+  },
+  "home.read": {
+    "group": "home",
+    "params": {
+      "id": "string"
+    },
+    "required": [
+      "id"
+    ],
+    "batch": false,
+    "notes": "Read a characteristic by identifier.",
+    "remote": false,
+    "local": true,
+    "foreground": true,
+    "permission": "home",
+    "minIOS": "17"
+  },
+  "home.run": {
+    "group": "home",
+    "params": {
+      "id": "string"
+    },
+    "required": [
+      "id"
+    ],
+    "batch": false,
+    "notes": "Execute a scene by identifier.",
+    "remote": false,
+    "local": true,
+    "foreground": true,
+    "permission": "home",
+    "minIOS": "17"
+  },
+  "home.scenes": {
+    "group": "home",
+    "params": {},
+    "batch": false,
+    "notes": "List scenes.",
+    "remote": false,
+    "local": true,
+    "foreground": true,
+    "permission": "home",
+    "minIOS": "17"
+  },
+  "home.write": {
+    "group": "home",
+    "params": {
+      "id": "string",
+      "value": "number"
+    },
+    "required": [
+      "id",
+      "value"
+    ],
+    "batch": false,
+    "notes": "Write a numeric characteristic after validation.",
+    "remote": false,
+    "local": true,
+    "foreground": true,
+    "permission": "home",
+    "minIOS": "17"
+  },
+  "intelligence.generate": {
+    "group": "intelligence",
+    "params": {
+      "prompt": "string"
+    },
+    "required": [
+      "prompt"
+    ],
+    "batch": false,
+    "notes": "Generate text using the available Apple Intelligence model.",
+    "remote": false,
+    "local": true,
+    "foreground": true,
+    "minIOS": "26"
+  },
+  "intelligence.transcribe": {
+    "group": "intelligence",
+    "params": {
+      "base64": "base64 data",
+      "locale": "string",
+      "reference": "string"
+    },
+    "batch": false,
+    "notes": "On-device speech recognition of M4A audio. Pass either a reference or inline base64.",
+    "remote": false,
+    "local": true,
+    "foreground": true,
+    "permission": "speech",
+    "minIOS": "17"
+  },
+  "intelligence.translate": {
+    "group": "intelligence",
+    "params": {
+      "source": "string",
+      "target": "string",
+      "text": "string"
+    },
+    "required": [
+      "text",
+      "source",
+      "target"
+    ],
+    "batch": false,
+    "notes": "System translation between BCP 47 languages.",
+    "remote": false,
+    "local": true,
+    "foreground": true,
+    "minIOS": "18"
+  },
+  "location.get": {
+    "group": "location",
+    "params": {},
+    "batch": false,
+    "notes": "One precise fix. Returns latitude, longitude, horizontalAccuracy (meters), timestamp. Remote sharing requires map review and may also include placemark (address components) and mapSnapshot (mimeType, width, height, base64). No tracking.",
+    "remote": true,
+    "local": true,
+    "foreground": true,
+    "permission": "location",
+    "minIOS": "17"
+  },
+  "mail.compose": {
+    "group": "communication",
+    "params": {
+      "recipients": "string[]",
+      "subject": "string",
+      "text": "string"
+    },
+    "required": [
+      "recipients",
+      "subject",
+      "text"
+    ],
+    "batch": false,
+    "notes": "Present Mail. The user controls sending.",
+    "remote": false,
+    "local": true,
+    "foreground": true,
+    "minIOS": "17"
+  },
+  "maps.geocode": {
+    "group": "maps",
+    "params": {
+      "address": "string"
+    },
+    "required": [
+      "address"
+    ],
+    "batch": false,
+    "notes": "Forward geocode an address.",
+    "remote": false,
+    "local": true,
+    "foreground": false,
+    "minIOS": "17"
+  },
+  "maps.reverse": {
+    "group": "maps",
+    "params": {
+      "latitude": "number",
+      "longitude": "number"
+    },
+    "required": [
+      "latitude",
+      "longitude"
+    ],
+    "batch": false,
+    "notes": "Reverse geocode the provided coordinates.",
+    "remote": false,
+    "local": true,
+    "foreground": false,
+    "minIOS": "17"
+  },
+  "maps.route": {
+    "group": "maps",
+    "params": {
+      "fromLatitude": "number",
+      "fromLongitude": "number",
+      "toLatitude": "number",
+      "toLongitude": "number",
+      "transport": "string"
+    },
+    "required": [
+      "fromLatitude",
+      "fromLongitude",
+      "toLatitude",
+      "toLongitude"
+    ],
+    "batch": false,
+    "notes": "Route distance and expected travel time. transport is walking or driving.",
+    "remote": false,
+    "local": true,
+    "foreground": false,
+    "minIOS": "17"
+  },
+  "maps.search": {
+    "group": "maps",
+    "params": {
+      "latitude": "number",
+      "limit": "integer 1..100 (default 50)",
+      "longitude": "number",
+      "query": "string",
+      "radius": "positive number in meters"
+    },
+    "required": [
+      "query",
+      "latitude",
+      "longitude"
+    ],
+    "batch": false,
+    "notes": "Search near a point. Radius in meters, default 5000.",
+    "remote": false,
+    "local": true,
+    "foreground": false,
+    "minIOS": "17"
+  },
+  "messages.compose": {
+    "group": "communication",
+    "params": {
+      "recipients": "string[]",
+      "text": "string"
+    },
+    "required": [
+      "recipients",
+      "text"
+    ],
+    "batch": false,
+    "notes": "Present Messages. The user controls sending.",
+    "remote": false,
+    "local": true,
+    "foreground": true,
+    "minIOS": "17"
+  },
+  "music.current": {
+    "group": "music",
+    "params": {},
+    "batch": false,
+    "notes": "Current system music player track when available.",
+    "remote": false,
+    "local": true,
+    "foreground": true,
+    "permission": "music",
+    "minIOS": "17"
+  },
+  "music.pause": {
+    "group": "music",
+    "params": {},
+    "batch": false,
+    "notes": "Pause the system music player.",
+    "remote": false,
+    "local": true,
+    "foreground": true,
+    "permission": "music",
+    "minIOS": "17"
+  },
+  "music.play": {
+    "group": "music",
+    "params": {
+      "id": "string"
+    },
+    "batch": false,
+    "notes": "Play a library track by persistent ID or resume.",
+    "remote": false,
+    "local": true,
+    "foreground": true,
+    "permission": "music",
+    "minIOS": "17"
+  },
+  "music.search": {
+    "group": "music",
+    "params": {
+      "limit": "integer 1..100 (default 50)",
+      "query": "string"
+    },
+    "required": [
+      "query"
+    ],
+    "batch": false,
+    "notes": "Search the authorized local media library.",
+    "remote": false,
+    "local": true,
+    "foreground": true,
+    "permission": "music",
+    "minIOS": "17"
+  },
+  "music.skip": {
+    "group": "music",
+    "params": {
+      "direction": "string"
+    },
+    "batch": false,
+    "notes": "Skip to next or previous track.",
+    "remote": false,
+    "local": true,
+    "foreground": true,
+    "permission": "music",
+    "minIOS": "17"
+  },
+  "notifications.cancel": {
+    "group": "notifications",
+    "params": {
+      "id": "string"
+    },
+    "required": [
+      "id"
+    ],
+    "batch": false,
+    "notes": "Cancel a pending local notification by identifier.",
+    "remote": false,
+    "local": true,
+    "foreground": false,
+    "permission": "notifications",
+    "minIOS": "17"
+  },
+  "notifications.schedule": {
+    "group": "notifications",
+    "params": {
+      "body": "string",
+      "delaySeconds": "integer 1..31536000",
+      "id": "string",
+      "title": "string"
+    },
+    "required": [
+      "id",
+      "title",
+      "delaySeconds"
+    ],
+    "batch": false,
+    "notes": "Schedule a local notification with a per-widget identifier.",
+    "remote": false,
+    "local": true,
+    "foreground": false,
+    "permission": "notifications",
+    "minIOS": "17"
+  },
+  "phone.dial": {
+    "group": "communication",
+    "params": {
+      "number": "string"
+    },
+    "required": [
+      "number"
+    ],
+    "batch": false,
+    "notes": "Hand off a number to Phone for confirmation.",
+    "remote": false,
+    "local": true,
+    "foreground": true,
+    "minIOS": "17"
+  },
+  "photos.pick": {
+    "group": "files",
+    "params": {},
+    "batch": false,
+    "notes": "Choose one image using the system picker. Returns a local reference.",
+    "remote": false,
+    "local": true,
+    "foreground": true,
+    "minIOS": "17"
+  },
+  "reminder.complete": {
+    "group": "reminders",
+    "params": {
+      "completed": "boolean",
+      "id": "string"
+    },
+    "required": [
+      "id"
+    ],
+    "batch": true,
+    "notes": "Defaults to true; pass false to reopen.",
+    "remote": true,
+    "local": true,
+    "foreground": false,
+    "permission": "reminders",
+    "minIOS": "17"
+  },
+  "reminder.create": {
+    "group": "reminders",
+    "params": {
+      "alerts": "alert[]",
+      "allDay": "boolean",
+      "due": "RFC3339",
+      "listId": "string",
+      "location": "string",
+      "notes": "string",
+      "priority": "integer 0..9",
+      "recurrence": "rule or null",
+      "start": "RFC3339",
+      "timeZone": "IANA time zone",
+      "title": "string",
+      "url": "HTTP(S) URL"
+    },
+    "required": [
+      "title"
+    ],
+    "batch": true,
+    "notes": "A repeating reminder requires due. Add alerts for delivery.",
+    "remote": true,
+    "local": true,
+    "foreground": false,
+    "permission": "reminders",
+    "minIOS": "17"
+  },
+  "reminder.delete": {
+    "group": "reminders",
+    "params": {
+      "id": "string"
+    },
+    "required": [
+      "id"
+    ],
+    "batch": true,
+    "notes": "Remove a reminder.",
+    "remote": true,
+    "local": true,
+    "foreground": false,
+    "permission": "reminders",
+    "minIOS": "17"
+  },
+  "reminder.update": {
+    "group": "reminders",
+    "params": {
+      "alerts": "alert[]",
+      "allDay": "boolean",
+      "due": "RFC3339",
+      "id": "string",
+      "listId": "string",
+      "location": "string",
+      "notes": "string",
+      "priority": "integer 0..9",
+      "recurrence": "rule or null",
+      "start": "RFC3339",
+      "timeZone": "IANA time zone",
+      "title": "string",
+      "url": "HTTP(S) URL"
+    },
+    "required": [
+      "id"
+    ],
+    "batch": true,
+    "notes": "Only supplied fields change. Use [] to clear alerts and null to clear recurrence.",
+    "remote": true,
+    "local": true,
+    "foreground": false,
+    "permission": "reminders",
+    "minIOS": "17"
+  },
+  "reminders.list.create": {
+    "group": "reminders",
+    "params": {
+      "title": "string"
+    },
+    "required": [
+      "title"
+    ],
+    "batch": true,
+    "notes": "Use the default reminders account.",
+    "remote": true,
+    "local": true,
+    "foreground": false,
+    "permission": "reminders",
+    "minIOS": "17"
+  },
+  "reminders.list.delete": {
+    "group": "reminders",
+    "params": {
+      "id": "string"
+    },
+    "required": [
+      "id"
+    ],
+    "batch": false,
+    "notes": "Deletes the list and its reminders.",
+    "remote": true,
+    "local": true,
+    "foreground": false,
+    "permission": "reminders",
+    "minIOS": "17"
+  },
+  "reminders.list.update": {
+    "group": "reminders",
+    "params": {
+      "id": "string",
+      "title": "string"
+    },
+    "required": [
+      "id",
+      "title"
+    ],
+    "batch": true,
+    "notes": "Rename a reminder list.",
+    "remote": true,
+    "local": true,
+    "foreground": false,
+    "permission": "reminders",
+    "minIOS": "17"
+  },
+  "reminders.lists": {
+    "group": "reminders",
+    "params": {},
+    "batch": false,
+    "notes": "Read reminder lists and their IDs.",
+    "remote": true,
+    "local": true,
+    "foreground": false,
+    "permission": "reminders",
+    "minIOS": "17"
+  },
+  "reminders.query": {
+    "group": "reminders",
+    "params": {
+      "completed": "boolean",
+      "fields": "string[]",
+      "from": "RFC3339",
+      "limit": "integer 1..100 (default 50)",
+      "listIds": "string[]",
+      "query": "string",
+      "to": "RFC3339"
+    },
+    "batch": false,
+    "notes": "Optional [from,to) filters by due date. Set completed explicitly to filter.",
+    "remote": true,
+    "local": true,
+    "foreground": false,
+    "permission": "reminders",
+    "minIOS": "17"
+  },
+  "share.present": {
+    "group": "files",
+    "params": {
+      "reference": "string",
+      "text": "string"
+    },
+    "batch": false,
+    "notes": "System share sheet for either plain text or a local file reference.",
+    "remote": false,
+    "local": true,
+    "foreground": true,
+    "minIOS": "17"
+  },
+  "shortcuts.run": {
+    "group": "shortcuts",
+    "params": {
+      "name": "string",
+      "text": "string"
+    },
+    "required": [
+      "name"
+    ],
+    "batch": false,
+    "notes": "Open Shortcuts to run a named shortcut. No synchronous output.",
+    "remote": false,
+    "local": true,
+    "foreground": true,
+    "minIOS": "17"
+  },
+  "timer.cancel": {
+    "group": "timers",
+    "params": {
+      "id": "string"
+    },
+    "required": [
+      "id"
+    ],
+    "batch": true,
+    "notes": "Requires a compatible current timer state. Stop dismisses an alert.",
+    "remote": true,
+    "local": true,
+    "foreground": false,
+    "permission": "alarms",
+    "minIOS": "26"
+  },
+  "timer.pause": {
+    "group": "timers",
+    "params": {
+      "id": "string"
+    },
+    "required": [
+      "id"
+    ],
+    "batch": true,
+    "notes": "Requires a compatible current timer state. Stop dismisses an alert.",
+    "remote": true,
+    "local": true,
+    "foreground": false,
+    "permission": "alarms",
+    "minIOS": "26"
+  },
+  "timer.resume": {
+    "group": "timers",
+    "params": {
+      "id": "string"
+    },
+    "required": [
+      "id"
+    ],
+    "batch": true,
+    "notes": "Requires a compatible current timer state. Stop dismisses an alert.",
+    "remote": true,
+    "local": true,
+    "foreground": false,
+    "permission": "alarms",
+    "minIOS": "26"
+  },
+  "timer.start": {
+    "group": "timers",
+    "params": {
+      "durationSeconds": "integer 1..31536000",
+      "title": "string"
+    },
+    "required": [
+      "durationSeconds"
+    ],
+    "batch": true,
+    "notes": "Starts on approval; expires after 120 seconds by default.",
+    "remote": true,
+    "local": true,
+    "foreground": false,
+    "permission": "alarms",
+    "minIOS": "26"
+  },
+  "timer.stop": {
+    "group": "timers",
+    "params": {
+      "id": "string"
+    },
+    "required": [
+      "id"
+    ],
+    "batch": true,
+    "notes": "Requires a compatible current timer state. Stop dismisses an alert.",
+    "remote": true,
+    "local": true,
+    "foreground": false,
+    "permission": "alarms",
+    "minIOS": "26"
+  },
+  "timers.list": {
+    "group": "timers",
+    "params": {},
+    "batch": false,
+    "notes": "Only OrbiPin timers on this device.",
+    "remote": true,
+    "local": true,
+    "foreground": false,
+    "permission": "alarms",
+    "minIOS": "26"
+  },
+  "vision.ocr": {
+    "group": "vision",
+    "params": {
+      "base64": "base64 data",
+      "reference": "string"
+    },
+    "batch": false,
+    "notes": "Recognize image text on device. Pass either a reference or inline base64.",
+    "remote": false,
+    "local": true,
+    "foreground": false,
+    "minIOS": "17"
+  },
+  "vision.qr": {
+    "group": "vision",
+    "params": {
+      "text": "string"
+    },
+    "required": [
+      "text"
+    ],
+    "batch": false,
+    "notes": "Generate a QR code. Returns a PNG reference; also base64 when \u003c= 40 KiB.",
+    "remote": false,
+    "local": true,
+    "foreground": false,
+    "minIOS": "17"
+  },
+  "vision.scan": {
+    "group": "vision",
+    "params": {
+      "base64": "base64 data",
+      "reference": "string"
+    },
+    "batch": false,
+    "notes": "Detect barcodes and QR codes. Pass either a reference or inline base64.",
+    "remote": false,
+    "local": true,
+    "foreground": false,
+    "minIOS": "17"
+  },
+  "weather.current": {
+    "group": "weather",
+    "params": {
+      "latitude": "number",
+      "longitude": "number"
+    },
+    "required": [
+      "latitude",
+      "longitude"
+    ],
+    "batch": false,
+    "notes": "Current temperature and conditions. Requires WeatherKit attribution.",
+    "remote": false,
+    "local": true,
+    "foreground": false,
+    "minIOS": "17"
+  },
+  "weather.daily": {
+    "group": "weather",
+    "params": {
+      "days": "integer 1..10",
+      "latitude": "number",
+      "longitude": "number"
+    },
+    "required": [
+      "latitude",
+      "longitude"
+    ],
+    "batch": false,
+    "notes": "Daily forecast. Requires WeatherKit attribution.",
+    "remote": false,
+    "local": true,
+    "foreground": false,
+    "minIOS": "17"
+  },
+  "weather.hourly": {
+    "group": "weather",
+    "params": {
+      "hours": "integer 1..24",
+      "latitude": "number",
+      "longitude": "number"
+    },
+    "required": [
+      "latitude",
+      "longitude"
+    ],
+    "batch": false,
+    "notes": "Hourly forecast. Requires WeatherKit attribution.",
+    "remote": false,
+    "local": true,
+    "foreground": false,
+    "minIOS": "17"
+  }
+}

@@ -9,6 +9,8 @@ on:
       - '.github/workflows/apple-checks.yml'
       - 'apple/**'
       - 'protocol/**'
+      - 'skills/ui.js'
+      - 'skills/widget.js'
       - '!apple/scripts/**'
       - '!apple/store/**'
       - '!apple/**/*.md'

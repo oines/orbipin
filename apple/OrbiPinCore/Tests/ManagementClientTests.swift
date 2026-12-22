@@ -429,6 +429,15 @@ final class ManagementClientTests: XCTestCase {
 }
 
 extension ManagementClientTests {
+    func testMultiDeviceRegistrationAndExplicitPreviewOptIn() async throws {
+        let api = try client([
+            Exchange("POST", "device/requests/register", body: #"{"version":2,"kinds":["timer.start"],"quick":[]}"#, status: 204),
+            Exchange("POST", "device/requests/register", body: #"{"version":2,"kinds":["timer.start"],"quick":["timer.start"]}"#, status: 204)
+        ])
+        try await api.registerRequests(kinds: ["timer.start"], quick: [])
+        try await api.registerRequests(kinds: ["timer.start"], quick: ["timer.start"])
+    }
+
     func testRequestsAreLookedUpClaimedAndResolvedOnlyWithManagementProof() async throws {
         let id = UUID().uuidString.lowercased()
         let claim = UUID().uuidString.lowercased()

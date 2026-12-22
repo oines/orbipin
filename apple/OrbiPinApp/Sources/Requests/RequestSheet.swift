@@ -197,7 +197,7 @@ struct RequestSheet: View {
 
     private var disabled: Bool {
         if inbox.submitting || !request.isPending || oversize { return true }
-        if request.isLocation { return location.fix == nil }
+        if request.isLocation { return location.fix == nil || location.preparing }
         if !loaded || failure != nil { return true }
         if request.isQuery && rows.isEmpty { return false }
         if !visibleFields.isEmpty && visibleFields.count == omitted.count { return true }
@@ -243,6 +243,7 @@ struct RequestSheet: View {
                 inbox.problem = requestText("locationRefresh")
                 return
             }
+            guard RequestSubmission.fits(result) else { oversize = true; return }
             selection = .read(result)
             success = requestFormat("sharedLocation", request.source)
         } else if request.isQuery {

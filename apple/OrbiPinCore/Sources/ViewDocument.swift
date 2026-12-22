@@ -701,6 +701,8 @@ public enum NodeKind: Equatable, Hashable, Sendable {
 }
 
 public struct ViewNode: Equatable, Hashable, Sendable {
+    /// Device-rendered v3 tree. The original v2 fallback remains on the wire.
+    public var widget: [String: JSONValue]?
     public var common: NodeCommon
     public var kind: NodeKind
 
@@ -772,6 +774,7 @@ extension ViewNode: Codable {
     }
 
     public func encode(to encoder: Encoder) throws {
+        if let widget { try widget.encode(to: encoder); return }
         var container = encoder.container(keyedBy: CodingKeys.self)
         switch kind {
         case .hstack(let node):
@@ -1012,7 +1015,19 @@ public struct ViewDocument: Equatable, Hashable, Sendable {
     public func imageURLs() -> [String] {
         var ordered: [String] = []
         var seen = Set<String>()
+        func images(_ fields: [String:JSONValue]) {
+            if case .string(let url) = fields["url"], fields["type"] == .string("image"), seen.insert(url).inserted {
+                ordered.append(url)
+            }
+            if case .object(let bg) = fields["background"], case .string(let url) = bg["image"], seen.insert(url).inserted {
+                ordered.append(url)
+            }
+            if case .array(let children) = fields["children"] {
+                for case .object(let child) in children { images(child) }
+            }
+        }
         func walk(_ node: ViewNode) {
+            if let widget = node.widget { images(widget) }
             if case .image(let image) = node.kind, case .url(let url) = image.source, !seen.contains(url) {
                 seen.insert(url)
                 ordered.append(url)
@@ -1086,6 +1101,38 @@ public struct ViewDocument: Equatable, Hashable, Sendable {
 }
 
 extension ViewDocument: Codable {
+    /// Used by the device runtime and the offline Swift renderer. Normalized
+    /// nodes also carry a text summary for compact and inline presentations.
+    static func widgetNode(_ raw: [String:JSONValue], detail: Bool = false, title: String = "") throws -> ViewNode {
+        var count = 0, points = 0
+        func summary(_ node: [String:JSONValue], _ depth: Int) throws -> String? {
+            count += 1
+            guard depth <= 20, count <= (detail ? 1536 : 768),
+                  case .string(let type) = node["type"], !type.isEmpty else {
+                throw DecodingError.dataCorrupted(.init(codingPath: [],debugDescription:"Invalid widget node or layout budget"))
+            }
+            if case .array(let values) = node["values"] ?? node["commands"] {
+                points += values.count
+                guard points <= 2048 else {
+                    throw DecodingError.dataCorrupted(.init(codingPath: [],debugDescription:"Widget chart budget exceeded"))
+                }
+            }
+            var text: String?
+            if case .string(let s) = node["text"] { text = s }
+            if case .array(let children) = node["children"] {
+                for case .object(let child) in children {
+                    let next = try summary(child,depth+1)
+                    if text == nil { text = next }
+                }
+            }
+            return text
+        }
+        let text = try summary(raw,0) ?? title
+        var node = ViewNode(kind:.text(TextNode(text:text)))
+        node.widget = raw
+        return node
+    }
+
     private enum CodingKeys: String, CodingKey {
         case version
         case data
@@ -1097,6 +1144,16 @@ extension ViewDocument: Codable {
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         version = try container.decode(Int.self, forKey: .version)
+        if version == 3 {
+            root = try Self.widgetNode(container.decode([String:JSONValue].self, forKey:.root))
+            var layouts = ViewVariants()
+            let raw = try container.decodeIfPresent([String:[String:JSONValue]].self,forKey:.variants) ?? [:]
+            for (name,item) in raw {
+                if let variant = ViewVariant(rawValue:name) { layouts[variant] = try Self.widgetNode(item) }
+            }
+            variants = layouts.isEmpty ? nil : layouts
+            return
+        }
         var data: [String: JSONValue] = [:]
         var rawDocument: [String: JSONValue] = ["version": .number(Double(version))]
         if let rawData = try container.decodeIfPresent(JSONValue.self, forKey: .data) {

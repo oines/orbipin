@@ -1,6 +1,6 @@
 # OrbiPin Apple 客户端
 
-iPhone、iPad 和 Mac 共享同一套程序、卡片和 Agent 授权。JavaScript 在服务器上运行，客户端用 SwiftUI 渲染 [View v2 文档](../protocol/README.md#view-文档)。
+iPhone、iPad 和 Mac 共享同一套程序、卡片和 Agent 授权。自动化在云端执行。独立小组件使用本机 QuickJS 和 SwiftUI，交互状态留在当前设备。系统能力与签名见[操作目录](../docs/system-apis.md)。
 
 ## 登录和退出
 
@@ -10,12 +10,9 @@ iPhone、iPad 和 Mac 共享同一套程序、卡片和 Agent 授权。JavaScrip
 - 在“设置”退出登录，当前设备和小组件会清除本机登录信息及卡片缓存，其他设备不变。离线时可只清除本机数据，之后需要在设备列表中移除旧记录。
 - “设置 → 删除账号”要求再次通过 Apple 验证。服务端确认删除后，所有设备和 Agent 的访问权限都将失效。需要手动撤销 Apple 授权时，前往 Apple 账号的“通过 Apple 登录”选择 OrbiPin。
 
-## 创建和管理程序
+## 首页
 
-- 在「程序」页点「＋ → 示例程序」，可以直接使用专注计时、计数器或出门清单。
-- 在「＋ → 接入 Agent」里输入名称，生成指令并交给 Agent。私有 Skill 链接只显示一次。接入后可以直接描述需求，也可用「复制创建指令」开始。
-- 点程序标题查看运行条件、卡片、作者说明、权限和运行记录。这里可以立即运行、启停程序，或复制修改指令给 Agent。仅发送通知的程序也会显示在首页。
-- 点程序里的卡片预览布局和选择展示位置。一个程序可以生成多张卡片，同一个 `cardId` 的不同布局共用展示偏好。
+从「＋」接入 Agent、复制创建指令或体验示例。首页支持长按拖动调整顺序，点卡片上的按钮操作，点标题进入详情，点「···」预览和管理。自动化按运行条件分组说明，每项都有自己的记录、权限与凭据。设备请求留在首页直至处理或失效。[请求与通知](../docs/requests.md)说明跨设备执行规则。
 
 ## 哪些操作会影响其他设备
 
@@ -151,3 +148,7 @@ iPhone 在预览时按需申请日历、提醒事项、闹钟和计时器或使�
 iOS App 仅使用系统提供的加密功能，`ITSAppUsesNonExemptEncryption` 设为 `false`。引入其他加密实现前请重新核对 [Apple 加密文档要求](https://developer.apple.com/help/app-store-connect/reference/app-information/export-compliance-documentation-for-encryption/)。
 
 发布工具的离线测试可在仓库根目录执行 `python3 -B -m unittest discover -s apple/scripts`，无需 Apple 凭据。
+
+## 本地上传后的内测核对
+
+本机已通过 Xcode 账号上传时，运行 iOS release，选 `destination=testflight`、`verify_only=true` 并填写对应版本和构建号。该路径只查询 Apple 处理状态、外测资格和 OrbiPin Internal 组分配，不重复签名、上传或外发。Xcode 自动管理的分发描述文件不能用于手动签名。三个系统模块默认开启，CI 手动签名需要对应的 App Store Connect 描述文件同时包含 HomeKit、WeatherKit、HealthKit。

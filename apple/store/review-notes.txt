@@ -1,21 +1,23 @@
-OrbiPin programs create personal widgets, Live Activities and notifications. The three built-in programs require no external Agent, paid subscription or third-party data source.
+OrbiPin makes personal widgets and cloud automations. No external Agent, third-party data source or purchase is needed to try the four included examples.
 
-1. On the welcome screen, tap Explore Examples. Browse offline and select a sample to preview its layouts. The controls in previews are illustrative.
+1. On the welcome screen, tap Explore Examples. Try Reveal, Hide and Next in Word Cards offline. This demo keeps progress only while open. The other examples offer layout previews.
 
-2. Return to the welcome screen and use Sign in with Apple. OrbiPin uses the Apple Account on the device and has no separate password. Adding programs requires a network connection. You may decline notification permission and continue. The three examples do not send ordinary alerts.
+2. Use Sign in with Apple to install examples and sync your library. There is no separate app password. You can decline notifications. On the OrbiPin home page, tap + → Example Widgets, then Add under Word Cards. Open it to see the full word list. On the home page, use its ellipsis menu for Style Preview or Manage Widget. Once installed, word cards work offline and keep progress separately on each device.
 
-3. In Programs, tap + → Example Programs. Tap Add under Counter. Open its card, tap +1 twice, then Reset. Return to Example Programs and add Before you go. Toggle an item to change the progress, then toggle it back.
+3. Add OrbiPin from the Home Screen widget gallery. Edit the widget, choose Word Cards and tap Reveal or Next. Widget updates are scheduled by the system.
 
-4. Under Focus timer, tap Start 25 min. A native countdown appears. On a compatible iPhone with Live Activities enabled, lock the phone to check the Lock Screen or expand the Dynamic Island on a supported model. Use End to finish early. System settings and scheduling affect availability and timing.
+4. Online, return to + → Example Widgets. Add Counter and tap +1, then Reset. Add Before you go and toggle a checklist item. Under Focus timer, tap Start 25 min. Check the countdown on a compatible iPhone with Live Activities enabled, then tap End. This example does not schedule an audible alarm.
 
-5. Add OrbiPin from the Home Screen widget gallery. Edit the widget and choose Counter in the Card field. Tap +1. The system schedules widget updates.
+5. From home, open Automations → Counter. Inspect its triggers and Run history. Toggle Enable Automation. Delete Automation removes its published content and stops its notifications. Separately linked standalone widgets are kept.
 
-6. Open Counter from Programs. Check its permissions and Run history. Switch Enable program off and on. Display locations can be changed for each card. Delete program permanently deletes a program and all its cards.
+6. To inspect optional Agent access, choose + → Connect an Agent, enter a name and review the scope. Allow and Create Prompt produces a private link. Do not share it for this test. In Settings → Agents, choose Revoke. Existing content and automations remain. With an Agent already connected, + → Create with an Agent → Copy Prompt provides an editable request to paste in that external chat.
 
-Optional Agent integration
+Anyone with a connection link can read and change hosted widgets and automations, run or delete automations, view run history and configure alerts. Their provider may process these data. Access to stored server credentials needs separate approval for each automation and renewed approval when its code or permissions change.
 
-In Programs, tap + → Connect an Agent, enter a name, review the scope and choose Allow and Create Prompt. The prompt contains a private access link. Anyone with it can read and change programs and cards, run or delete programs, view run history and configure alerts. An Agent provider may process this data. To verify access controls without sharing the link, go to Settings → Agents and tap Revoke. Existing programs continue running until disabled or deleted. For an already connected Agent, + → Copy Creation Prompt helps start a new program request.
+Personal widgets can download JavaScript and data from the signed-in workspace. A sandbox on the device runs rendering and button handlers. The app displays native SwiftUI components and uses App Intents for widget actions. Rendering cannot call device operations. A tap can use declared system operations and send data to declared HTTPS hosts after the widget is enabled and required system permissions are granted. Some actions require the app in front. See Settings → Permissions. Cloud automation JavaScript runs separately on OrbiPin servers.
 
-JavaScript runs in an isolated environment on OrbiPin’s servers. The app renders a fixed set of native SwiftUI components from structured data. The device does not execute downloaded scripts. Widget and Live Activity buttons use built-in App Intents to submit actions. Access to stored credentials requires separate approval for each program. Changes to its code or permissions require new approval.
+Remote requests from an Agent or automation require individual approval. Open Pending on the home page to review one, even if the notification was dismissed. Precise location requests include a map before sharing. Alarms & Timers on iOS 26 or later manages only items created by OrbiPin on that device.
 
-Account deletion is available under Settings → Delete Account and requires confirmation with Apple. This permanently deletes the OrbiPin account and removes the workspace. The privacy policy explains backup retention.
+HealthKit and HomeKit widgets require separate system authorization and foreground interaction. They cannot declare network hosts or combine these data sources. Health actions read selected activity or nutrition metrics and workouts, or log water. Home actions read and control accessories or run scenes. WeatherKit uses supplied coordinates for forecasts. The four included examples need none of these services.
+
+Settings → Delete Account requires confirmation with Apple and permanently removes the account and workspace. See the privacy policy for backup retention.

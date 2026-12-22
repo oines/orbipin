@@ -3,7 +3,7 @@ package api_test
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
+
 	"encoding/json"
 	"fmt"
 	"io"
@@ -272,7 +272,7 @@ func TestAuthSkillAndTokens(t *testing.T) {
 	if health["ok"] != true {
 		t.Fatalf("health: %v", health)
 	}
-	wantRevision := fmt.Sprintf("%x", sha256.Sum256([]byte(skills.Template)))[:16]
+	wantRevision := skills.Revision
 	if health["skillRevision"] != wantRevision {
 		t.Fatal("health must advertise the embedded Skill revision")
 	}

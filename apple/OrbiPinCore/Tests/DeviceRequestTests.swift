@@ -2,6 +2,7 @@
 import CoreLocation
 import OrbiPinCore
 import UserNotifications
+import UIKit
 import XCTest
 @testable import OrbiPin
 
@@ -97,6 +98,52 @@ final class DeviceRequestTests: XCTestCase {
         XCTAssertTrue(RequestLocation.canShare(fix, accuracy: .fullAccuracy, now: time))
         XCTAssertFalse(RequestLocation.canShare(fix, accuracy: .reducedAccuracy, now: time))
         XCTAssertFalse(RequestLocation.canShare(fix, accuracy: .fullAccuracy, now: time.addingTimeInterval(61)))
+    }
+
+    func testApprovalRequiresAuthenticatedShapeAndReviewedFields() throws {
+        let request = try item(type: "timer.start", inputs: #""params":{"durationSeconds":60}"#)
+        func decision(_ action: String, category: String = RequestNotifications.quick, remote: Bool = true,
+                      arguments: [String] = ["Agent", "60"]) -> RequestNotificationDecision? {
+            RequestNotificationDecision(action: action, remote: remote, payload: [
+                "aps": ["alert": ["loc-key": "request.quick.timer", "loc-args": arguments], "category": category],
+                "orbipin": ["onTap": ["requestId": request.id]]
+            ])
+        }
+        XCTAssertNil(decision(UNNotificationDismissActionIdentifier))
+        XCTAssertNil(decision(UNNotificationDefaultActionIdentifier))
+        XCTAssertNil(decision(RequestNotifications.approve, category: RequestNotifications.review))
+        XCTAssertNil(decision(RequestNotifications.approve, remote: false))
+        XCTAssertTrue(try XCTUnwrap(decision(RequestNotifications.reject, category: RequestNotifications.review)).declined)
+        let approve = try XCTUnwrap(decision(RequestNotifications.approve))
+        XCTAssertTrue(approve.matches(request))
+        XCTAssertFalse(try XCTUnwrap(decision(RequestNotifications.approve, arguments: ["Agent", "90"])).matches(request))
+        XCTAssertFalse(approve.matches(try item(type: "timer.start", inputs: #""items":[{"durationSeconds":60}]"#)))
+        XCTAssertFalse(approve.matches(try item(type: "timer.start", inputs: #""params":{"durationSeconds":60,"extra":"hidden"}"#)))
+        XCTAssertFalse(approve.matches(try item(type: "location.get", inputs: #""params":{}"#)))
+        XCTAssertFalse(approve.matches(try item(type: "reminder.delete", inputs: #""params":{"id":"x"}"#)))
+    }
+
+    func testLocationIncludesOnlyPreparedOptionalContextWithinWireLimit() throws {
+        let point = CLLocation(latitude: 31, longitude: 120)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let bytes = UIGraphicsImageRenderer(size: CGSize(width: 48, height: 32), format: format)
+            .jpegData(withCompressionQuality: 0.8) { _ in }
+        let result = RequestLocation.payload(point, place: ["address": .string("Apple Park")], image: bytes)
+        guard case let .object(fields) = result, case let .object(map) = fields["mapSnapshot"] else {
+            return XCTFail("Expected snapshot")
+        }
+        XCTAssertTrue(RequestSubmission.fits(result))
+        XCTAssertEqual(fields["placemark"], .object(["address": .string("Apple Park")]))
+        XCTAssertEqual(map["mimeType"], .string("image/jpeg"))
+        XCTAssertEqual(map["width"], .number(48))
+        XCTAssertEqual(map["height"], .number(32))
+        XCTAssertEqual(map["base64"], .string(bytes.base64EncodedString()))
+        let large = Data(repeating: 0, count: 321 * 1024)
+        guard case let .object(basic) = RequestLocation.payload(point, place: [:], image: large) else {
+            return XCTFail("Expected coordinates")
+        }
+        XCTAssertEqual(Set(basic.keys), ["latitude", "longitude", "timestamp", "horizontalAccuracy"])
     }
 
     func testOpaqueRequestTapNeverTriggersProgramOrURL() throws {

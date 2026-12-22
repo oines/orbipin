@@ -28,6 +28,20 @@ func (h *programHost) SurfaceUpdate(id string, input map[string]any) (map[string
 	if !h.program.Permissions.Surfaces {
 		return nil, errors.New("surface permission denied")
 	}
+	if raw, ok := input["widgetData"]; ok {
+		if len(input) != 1 || h.surfaces.owner == "" {
+			return nil, errors.New("invalid widget update")
+		}
+		data, err := json.Marshal(raw)
+		if err != nil {
+			return nil, err
+		}
+		sf, err := h.surfaces.updateWidget(id, data)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"id": sf.ID, "version": sf.Version}, nil
+	}
 	in, err := parseSurfaceInput(input)
 	if err != nil {
 		return nil, err

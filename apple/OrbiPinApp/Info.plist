@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
     <key>NSLocationWhenInUseUsageDescription</key>
-    <string>Preview your precise location on the map. OrbiPin shares it once with the request sender only if you confirm.</string>
+    <string>Use your precise location for an action you start, or review it on a map before sharing it with a requester.</string>
     <key>NSLocationTemporaryUsageDescriptionDictionary</key>
     <dict>
         <key>ShareOnce</key>
@@ -17,5 +17,19 @@
     <string>Preview reminders, share your selection, or change the reminders and lists you confirm.</string>
     <key>NSAlarmKitUsageDescription</key>
     <string>Set alarms and timers you approve on this device, even when it is silent or a Focus is on.</string>
+    <key>NSBluetoothAlwaysUsageDescription</key>
+    <string>Find and operate nearby Bluetooth accessories when you use a widget.</string>
+    <key>NSCameraUsageDescription</key>
+    <string>Take a photo for the widget you are using.</string>
+    <key>NSAppleMusicUsageDescription</key>
+    <string>Find and play songs in your media library.</string>
+    <key>NSSpeechRecognitionUsageDescription</key>
+    <string>Transcribe audio you select on this device.</string>
+    <key>NSHealthShareUsageDescription</key>
+    <string>Show steps, walking and running distance, active energy, heart rate, water intake, and workouts in widgets you enable.</string>
+    <key>NSHealthUpdateUsageDescription</key>
+    <string>Log water intake in Health when you tap a widget control.</string>
+    <key>NSHomeKitUsageDescription</key>
+    <string>Show your home accessories and scenes, control accessories, and run scenes when you tap a widget control.</string>
 </dict>
 </plist>

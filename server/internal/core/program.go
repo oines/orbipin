@@ -134,7 +134,11 @@ func (s *Service) UpdateProgram(id string, in model.ProgramInput) (*model.Progra
 	if err != nil {
 		return nil, err
 	}
-	return s.programResult(s.Store.UpdateProgram(id, patch))
+	result, err := s.programResult(s.Store.UpdateProgram(id, patch))
+	if err == nil && (patch.Source != nil || patch.Permissions != nil || (patch.Enabled != nil && !*patch.Enabled)) {
+		s.RequestsChanged()
+	}
+	return result, err
 }
 
 func (s *Service) programResult(detail *model.ProgramDetail, err error) (*model.ProgramDetail, error) {

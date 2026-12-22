@@ -60,9 +60,15 @@ func TestPublicInformationPages(t *testing.T) {
 				requestTerms[0] = "分享一次精准位置"
 			}
 			if strings.HasPrefix(tc.path, "/privacy") {
-				requestTerms = append(requestTerms, `id="requests"`, "24", "AI")
+				requestTerms = append(requestTerms, `id="requests"`, "24", "AI", `id="widgets"`, "JavaScript", "APNs",
+					"HealthKit", "HomeKit", "WeatherKit", "Cloudflare Tunnel")
+				if tc.lang == "zh-Hans" {
+					requestTerms = append(requestTerms, "在通知中批准简单请求", "地图快照", "声明的 HTTPS 域名", "不会自动同步", "加密存储")
+				} else {
+					requestTerms = append(requestTerms, "Approve simple requests in notifications", "map snapshot", "declared HTTPS hosts", "does not automatically sync", "encrypts request inputs")
+				}
 			} else {
-				requestTerms = append(requestTerms, "#requests")
+				requestTerms = append(requestTerms, "#requests", "#widgets")
 			}
 			for _, term := range requestTerms {
 				if !strings.Contains(body, term) {
@@ -70,9 +76,9 @@ func TestPublicInformationPages(t *testing.T) {
 				}
 			}
 			if strings.HasPrefix(tc.path, "/support") {
-				entryPoints := []string{"Explore Examples", "Example Programs", "Connect an Agent", "Allow and Create Prompt", "Copy Creation Prompt", "Settings → Agents"}
+				entryPoints := []string{"Explore Examples", "Example Widgets", "Word Cards", "Connect an Agent", "Allow and Create Prompt", "Create with an Agent", "Copy Prompt", "Settings → Agents", "Style Preview", "Manage Widget", "Settings → Permissions", "When to run", "Run history", "Copy webhook URL", "Delete Automation"}
 				if tc.lang == "zh-Hans" {
-					entryPoints = []string{"体验示例", "示例程序", "接入 Agent", "允许并生成指令", "复制创建指令", "设置 → Agent"}
+					entryPoints = []string{"体验示例", "示例小组件", "今日单词", "接入 Agent", "允许并生成指令", "让 Agent 创建", "复制指令", "设置 → Agent", "样式预览", "管理小组件", "设置 → 权限", "运行条件", "运行记录", "复制 Webhook 地址", "删除自动化"}
 				}
 				for _, text := range entryPoints {
 					if !strings.Contains(body, text) {
@@ -80,7 +86,7 @@ func TestPublicInformationPages(t *testing.T) {
 					}
 				}
 			}
-			for _, forbidden := range []string{"data-cfemail", "Settings → Automations", "Removed cards", "已移除卡片", "设置 → 自动化", "scripts and their versions", "脚本及历史版本", "<form", "<iframe", "private-value", "untrusted.example", "@import", "ZgotmplZ"} {
+			for _, forbidden := range []string{"data-cfemail", "Settings → Automations", "Removed cards", "已移除卡片", "设置 → 自动化", "scripts and their versions", "脚本及历史版本", "Example Programs", "示例程序", "Copy Creation Prompt", "复制创建指令", "<form", "<iframe", "private-value", "untrusted.example", "@import", "ZgotmplZ"} {
 				if strings.Contains(body, forbidden) {
 					t.Errorf("unexpected %q", forbidden)
 				}

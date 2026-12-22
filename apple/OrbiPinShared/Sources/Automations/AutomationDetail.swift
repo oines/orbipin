@@ -23,28 +23,21 @@ struct AutomationDetail: View {
         AutomationPage(request: request, refresh: refresh) { snapshot in
             let program = snapshot.program
             let outputs = program.cards(in: session.cards)
+            let linked = session.cards.filter {
+                $0.primary.programId == nil && $0.primary.localWidget?.automationId == program.id
+            }
+            let historical = snapshot.previewCards.filter { card in !outputs.contains { $0.id == card.id } }
             Form {
-                controls(program)
-                if !outputs.isEmpty {
-                    cards(outputs)
-                } else if !snapshot.previewCards.isEmpty {
-                    previewSection(snapshot.previewCards)
+                controls(program, lastRun: snapshot.lastRun)
+                triggers(program)
+                if !outputs.isEmpty || !linked.isEmpty {
+                    cards(outputs + linked)
                 }
+                if !historical.isEmpty { previewSection(historical) }
                 notes(program, outputs: outputs)
+                access(snapshot)
                 Section {
-                    NavigationLink {
-                        RunHistory(client: client, programID: program.id)
-                    } label: {
-                        LabeledContent(automationText("history.title")) {
-                            if let lastRun = snapshot.lastRun {
-                                Text(verbatim: lastRun.title)
-                                    .foregroundStyle(lastRun.indicator.color)
-                            }
-                        }
-                    }
-                    access(snapshot)
-                    CopyActionRow(title: automationText("edit"), symbol: "doc.on.doc",
-                                  value: automationText("edit.prompt \(program.id)"))
+                    AgentPromptButton(prompt: automationText("edit.prompt \(program.id)"))
                 }
                 Section {
                     Button(automationText("delete"), role: .destructive) { confirmingDelete = true }
@@ -72,7 +65,7 @@ struct AutomationDetail: View {
         }
     }
 
-    private func controls(_ program: AutomationProgram) -> some View {
+    private func controls(_ program: AutomationProgram, lastRun: Event?) -> some View {
         Section {
             Toggle(isOn: Binding(get: { pendingEnabled ?? program.enabled }, set: { enabled in
                 pendingEnabled = enabled
@@ -88,13 +81,15 @@ struct AutomationDetail: View {
             }
             .toggleStyle(.switch)
             .disabled(pendingEnabled != nil)
-            LabeledContent(automationText("rule"), value: program.schedule)
-            if pendingEnabled != false, let next = program.nextRun {
-                LabeledContent(automationText("next"), value: next.formatted(date: .abbreviated, time: .shortened))
-            }
-            ForEach(program.triggers.filter { $0.enabled && $0.kind == "webhook" }) { trigger in
-                if let url = trigger.webhookUrl, !url.isEmpty {
-                    CopyActionRow(title: automationText("copy.webhook"), symbol: "link", value: url)
+            NavigationLink {
+                RunHistory(client: client, programID: program.id)
+            } label: {
+                VStack(alignment: .leading, spacing: 4) {
+                    Label(automationText("history.title"), systemImage: "clock.arrow.circlepath")
+                    if let lastRun {
+                        Text(verbatim: [lastRun.title, automationDate(lastRun.createdAt)].joined(separator: " · "))
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
                 }
             }
             Button {
@@ -111,18 +106,46 @@ struct AutomationDetail: View {
         }
     }
 
+    private func triggers(_ program: AutomationProgram) -> some View {
+        Section(automationText("rule")) {
+            if !program.triggers.contains(where: \.enabled) { Text(automationText("manual")) }
+            ForEach(program.triggers) { trigger in
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack {
+                        Text(verbatim: trigger.summary)
+                        if !trigger.enabled {
+                            Spacer()
+                            Text(automationText("disabled")).foregroundStyle(.secondary)
+                        }
+                    }
+                    if case .string(let id) = trigger.config["actionId"], trigger.kind == "action" {
+                        Text(verbatim: program.actions?[id] ?? id).font(.footnote).foregroundStyle(.secondary)
+                    }
+                    if trigger.kind == "cron", case .string(let expression) = trigger.config["expr"],
+                       ScheduleDescription.cron(expression) == nil {
+                        Text(verbatim: expression).font(.footnote.monospaced()).textSelection(.enabled)
+                    }
+                    if trigger.enabled, program.enabled,
+                       let date = trigger.nextRunAt.flatMap(ServerDate.parse), ["cron", "interval"].contains(trigger.kind) {
+                        LabeledContent(automationText("next"), value: date.formatted(date: .abbreviated, time: .shortened))
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
+                if trigger.kind == "webhook", trigger.enabled, let url = trigger.webhookUrl, !url.isEmpty {
+                    CopyActionRow(title: automationText("copy.webhook"), symbol: "link", value: url)
+                }
+            }
+        }
+    }
+
     private func cards(_ outputs: [Card]) -> some View {
         Section(automationText("cards")) {
             ForEach(outputs) { card in
-                NavigationLink {
-                    CardDetail(session: session, id: card.id)
-                } label: {
-                    Label {
-                        Text(verbatim: card.title)
-                    } icon: {
-                        Image(systemName: OrbiSymbol.name(card.primary.cardSymbol, fallback: "rectangle.stack"))
-                            .foregroundStyle(AppStyle.brand)
+                HStack {
+                    NavigationLink(value: LibraryRoute.card(card.id)) {
+                        Label(card.title, systemImage: card.widgetSymbol)
                     }
+                    WidgetMenu(card: card, session: session)
                 }
             }
         }
@@ -131,16 +154,7 @@ struct AutomationDetail: View {
     private func previewSection(_ cards: [Card]) -> some View {
         Section(previewText("title")) {
             ForEach(cards) { card in
-                NavigationLink {
-                    CardPreview(card: card, management: client)
-                } label: {
-                    Label {
-                        Text(verbatim: card.title)
-                    } icon: {
-                        Image(systemName: OrbiSymbol.name(card.primary.cardSymbol, fallback: "rectangle.on.rectangle"))
-                            .foregroundStyle(AppStyle.brand)
-                    }
-                }
+                PreviewButton(card: card, management: client, label: card.title)
             }
         }
     }
@@ -170,20 +184,28 @@ struct AutomationDetail: View {
         let program = snapshot.program
         let permissions = program.permissions
         if !permissions.isEmpty {
-            DisclosureGroup(automationText("permissions")) {
+            Section(automationText("permissions")) {
                 PermissionRows(permissions: permissions)
                 if let names = permissions.secrets, !names.isEmpty {
-                    NavigationLink {
-                        CredentialApproval(client: client, programID: program.id)
-                    } label: {
-                        LabeledContent(automationText("approval.title")) {
-                            if let grants = snapshot.grants, grants.version == program.latestVersion {
-                                let count = names.filter { grants.secrets.contains($0) }.count
-                                Text(verbatim: "\(count) / \(names.count)").monospacedDigit()
-                            }
+                    LabeledContent(automationText("permissions.secrets"), value: names.joined(separator: ", "))
+                        .textSelection(.enabled)
+                }
+            }
+        }
+        if let names = permissions.secrets, !names.isEmpty {
+            Section {
+                NavigationLink {
+                    CredentialApproval(client: client, programID: program.id)
+                } label: {
+                    LabeledContent(automationText("approval.title")) {
+                        if let grants = snapshot.grants, grants.version == program.latestVersion {
+                            let count = names.filter { grants.secrets.contains($0) }.count
+                            Text(verbatim: "\(count) / \(names.count)").monospacedDigit()
                         }
                     }
                 }
+            } footer: {
+                Text("approval.scope", tableName: "Automations")
             }
         }
     }

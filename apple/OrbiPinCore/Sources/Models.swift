@@ -12,8 +12,28 @@ public enum SurfaceStatus: String, Codable, Hashable, Sendable {
     case ended
 }
 
+public struct LocalWidgetDefinition: Codable, Hashable, Sendable {
+    public var source: String
+    public var data: JSONValue
+    public var hosts: [String]
+    public var operations: [String]
+    public var detail: Bool
+    public var automationId: String?
+
+    public init(source: String, data: JSONValue = .object([:]), hosts: [String] = [],
+                operations: [String] = [], detail: Bool = false, automationId: String? = nil) {
+        self.source = source
+        self.data = data
+        self.hosts = hosts
+        self.operations = operations
+        self.detail = detail
+        self.automationId = automationId
+    }
+}
+
 public struct Surface: Codable, Equatable, Hashable, Identifiable, Sendable {
     public var id: String
+    public var localWidget: LocalWidgetDefinition?
     public var programId: String?
     public var key: String?
     public var title: String
@@ -268,6 +288,7 @@ public struct LiveActivityRegistration: Codable, Equatable, Sendable {
 }
 
 public struct ActionRequest: Codable, Equatable, Sendable {
+    public var widgetVersion: Int?
     public var surfaceId: String
     public var actionId: String
     public var params: [String: String]?

@@ -5,13 +5,22 @@ import SwiftUI
 /// embeds App Intents; widget / Live Activity / app callers decide how a `button` or
 /// `toggle` node executes.
 public struct OrbiPinInteraction {
+    public var send: ((String, [String:String]) -> Void)?
+    public var custom: ((ButtonNode, AnyView) -> AnyView)?
+    public var detail = false
     public var button: ((ButtonNode, String) -> AnyView)?
     public var toggle: ((ToggleNode, String) -> AnyView)?
 
     public init(
+        send: ((String,[String:String]) -> Void)? = nil,
+        custom: ((ButtonNode, AnyView) -> AnyView)? = nil,
+        detail: Bool = false,
         button: ((ButtonNode, String) -> AnyView)? = nil,
         toggle: ((ToggleNode, String) -> AnyView)? = nil
     ) {
+        self.custom = custom
+        self.send = send
+        self.detail = detail
         self.button = button
         self.toggle = toggle
     }

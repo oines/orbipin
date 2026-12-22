@@ -11,6 +11,7 @@ struct StarterGallery: View {
     @Environment(\.locale) private var locale
     @State private var examples: [StarterCard] = []
     @State private var loadFailed = false
+    @State private var addingWord = false
     @State private var adding: StarterCard.Kind?
     @State private var message: String?
 
@@ -19,6 +20,11 @@ struct StarterGallery: View {
             GeometryReader { bounds in
                 ScrollView {
                     VStack(spacing: 22) {
+                        WordStarterTile(language: StarterCard.Language(localization: locale.identifier),
+                                        session: session, adding: $addingWord, open: open)
+                            .frame(maxWidth: min(360, max(1, bounds.size.width - 36)))
+                            .disabled(adding != nil)
+                            .id(locale.identifier)
                         if loadFailed {
                             ContentUnavailableView {
                                 Label {
@@ -42,10 +48,11 @@ struct StarterGallery: View {
             #endif
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("common.done") { dismiss() }
+                    Button("common.done") { dismiss() }.disabled(addingWord || adding != nil)
                 }
             }
         }
+        .interactiveDismissDisabled(addingWord || adding != nil)
         .tint(AppStyle.brand)
         .managementError($message)
         .task(id: locale.identifier) { loadExamples() }
@@ -99,7 +106,7 @@ struct StarterGallery: View {
             }
         }
         .frame(width: size.width * scale)
-        .disabled(adding != nil)
+        .disabled(adding != nil || addingWord)
     }
 
     private func detail(_ example: StarterCard) -> some View {
@@ -213,5 +220,117 @@ private struct StarterAction: View {
         .buttonBorderShape(.capsule)
         .disabled(adding != nil || session.management == nil)
         .accessibilityValue(Text(verbatim: example.card.title))
+    }
+}
+
+/// Actions are real, but state stays in the sheet and the runtime denies
+/// system and network access. Installing doesn't copy the guest's progress.
+private struct WordStarterTile: View {
+    let language: StarterCard.Language
+    let session: DeviceSession?
+    @Binding var adding: Bool
+    let open: (String) -> Void
+
+    @State private var state: WidgetRuntime.State = [:]
+    @State private var running = false
+    @State private var problem: String?
+
+    var body: some View {
+        let starter = WordStarter(language: language)
+        let card = starter.card
+        let sample = WidgetRuntime.rendered(card.primary, state: state, variant: .widgetMedium)
+        VStack(spacing: 4) {
+            VStack(alignment: .leading, spacing: 12) {
+                Label(card.title, systemImage: card.widgetSymbol)
+                    .font(.headline)
+                OrbiPinView(document: sample.view, variant: .widgetMedium, surfaceId: sample.id,
+                            interaction: interaction(card.primary), context: .app)
+                    .disabled(running)
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, minHeight: 170, alignment: .leading)
+            .background(AppStyle.surface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+            HStack {
+                NavigationLink {
+                    CardPreview(card: card, previewState: state)
+                } label: {
+                    Label { Text("preview", tableName: "Starters") } icon: { Image(systemName: "rectangle.stack") }
+                        .font(.subheadline)
+                        .frame(minHeight: 44)
+                }
+                .buttonStyle(.borderless)
+                .accessibilityIdentifier("example.word")
+                Spacer()
+                if let session {
+                    let existing = session.cards.first { $0.primary.localWidget != nil && $0.primary.key == WordStarter.widgetKey }
+                    Button {
+                        if let existing { open(existing.id) }
+                        else { install(starter, in: session) }
+                    } label: {
+                        if adding { ProgressView() }
+                        else { Text(LocalizedStringKey(existing == nil ? "add" : "open"), tableName: "Starters") }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .buttonBorderShape(.capsule)
+                }
+            }
+            .padding(.horizontal, 6)
+        }
+        .disabled(adding)
+        .managementError($problem)
+    }
+
+    private func interaction(_ surface: Surface) -> OrbiPinInteraction {
+        OrbiPinInteraction(button: { button, _ in
+            AnyView(Button {
+                guard !running else { return }
+                running = true
+                Task { @MainActor in
+                    defer { running = false }
+                    do {
+                        state = try await WidgetRuntime.simulate(surface, action: button.actionId,
+                                                                 params: button.params ?? [:], state: state)
+                    } catch {
+                        problem = String(localized: "unavailable", table: "Starters")
+                    }
+                }
+            } label: {
+                OrbiPinButtonLabel(node: button).frame(minHeight: 28)
+            }
+            .buttonBorderShape(.capsule)
+            .orbiButtonStyle(button.resolvedStyle)
+            .accessibilityIdentifier("example.word." + button.actionId))
+        })
+    }
+
+    private func install(_ starter: WordStarter, in session: DeviceSession) {
+        guard !adding, let client = session.management, let device = session.store.deviceId else { return }
+        adding = true
+        Task { @MainActor in
+            defer { adding = false }
+            do {
+                let surface = try await client.installWordWidget(starter)
+                guard session.store.deviceId == device else { return }
+                await session.refresh()
+                guard session.store.deviceId == device else { return }
+                if let card = session.cards.first(where: { $0.matches(surface.id) }) {
+                    open(card.id)
+                } else {
+                    problem = String(localized: "sync.interrupted")
+                }
+            } catch {
+                guard session.store.deviceId == device else { return }
+                if case OrbiPinError.server(409, "duplicate_key", _) = error {
+                    await session.refresh()
+                    if let card = session.cards.first(where: {
+                        $0.primary.localWidget != nil && $0.primary.key == WordStarter.widgetKey
+                    }), session.store.deviceId == device {
+                        open(card.id)
+                        return
+                    }
+                }
+                problem = ManagementMessage.text(error)
+            }
+        }
     }
 }

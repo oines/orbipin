@@ -111,7 +111,7 @@ func (p *painter) leaf(img *image.RGBA, b *box, outer, r image.Rectangle) {
 		return
 	}
 	n := b.n
-	ink := p.ink(str(n, "color"))
+	ink := p.ink(p.inkValue(n["color"]))
 	muted := rgb(0xe4e8ed)
 	if p.dark {
 		muted = rgb(0x383b42)
@@ -142,8 +142,9 @@ func (p *painter) leaf(img *image.RGBA, b *box, outer, r image.Rectangle) {
 			ink = p.ink("muted")
 		}
 		if a, ok := n["opacity"].(float64); ok {
-			ink = color.RGBAModel.Convert(color.NRGBA{ink.R, ink.G, ink.B, uint8(255 * a)}).(color.RGBA)
+			ink = opacity(ink, a)
 		}
+		radius = 2 * number(n, "cornerRadius", radius/2)
 		pill(img, r, radius, ink)
 		return
 	case "image":
@@ -167,6 +168,10 @@ func (p *painter) leaf(img *image.RGBA, b *box, outer, r image.Rectangle) {
 		pill(img, r, 12, brand)
 		return
 	case "sparkline":
+		if n["plot"] != nil {
+			p.widgetPlot(img, n, r, brand, muted)
+			return
+		}
 		vals, _ := n["values"].([]any)
 		if len(vals) == 0 {
 			return

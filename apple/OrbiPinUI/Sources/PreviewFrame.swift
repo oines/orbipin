@@ -4,7 +4,7 @@ import SwiftUI
 // AppKit-backed controls cannot be snapshotted by ImageRenderer. Both the
 // app and the CLI use these same read-only SwiftUI representations.
 extension EnvironmentValues {
-    @Entry var orbiPreview = false
+    @Entry public var orbiPreview = false
 }
 
 /// WidgetKit owns the outer mask. Keep the same content rectangle in the

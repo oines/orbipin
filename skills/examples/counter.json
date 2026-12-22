@@ -1,0 +1,8 @@
+{
+  "key": "count",
+  "title": "Daily count",
+  "symbol": "plus.circle",
+  "data": {"label": "Today"},
+  "detail": true,
+  "source": "function render(ctx) { if (['inline','circular','rectangular','menuBar'].includes(ctx.family)) return Text(ctx.state.count ?? 0).font(15); return VStack([Text(ctx.data.label).color('secondary'), Text(ctx.state.count ?? 0).font(34).bold().contentTransition('numeric'), HStack([Button('+1').action('add'), ctx.family === 'detail' && Button('Reset').action('reset')])]).gap(8) }\nfunction onAction(ctx) { if (ctx.action === 'add') ctx.state.count = (ctx.state.count ?? 0) + 1; if (ctx.action === 'reset') ctx.state.count = 0 }"
+}

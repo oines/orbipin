@@ -72,3 +72,42 @@ struct OrbiPinLiveActivityIntent: LiveActivityIntent {
 private struct IntentActionFailure: LocalizedError {
     var errorDescription: String? { String(localized: "action.retry") }
 }
+
+#if os(iOS)
+typealias LocalIntentHost = LiveActivityIntent
+#else
+typealias LocalIntentHost = AppIntent
+#endif
+
+/// No user-configurable shortcuts, URL dispatch or remote action endpoint can
+/// invoke this path. Changes to the displayed definition invalidate old taps.
+struct LocalWidgetIntent: LocalIntentHost {
+    static let title: LocalizedStringResource = "intent.action.title"
+    static let isDiscoverable = false
+    static let openAppWhenRun = false
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
+
+    @Parameter(title: "Widget") var identifier: String
+    @Parameter(title: "Action") var name: String
+    @Parameter(title: "Parameters") var payload: String
+    @Parameter(title: "Family") var family: String
+    @Parameter(title: "Version") var revision: Int
+
+    init() {}
+    init(_ surface: Surface, id: String, params: [String:String]?, variant: ViewVariant) {
+        identifier = surface.id
+        revision = surface.version
+        family = WidgetRuntime.familyName(variant)
+        name = id
+        payload = ActionPayload.encode(params)
+    }
+
+    func perform() async throws -> some IntentResult {
+        guard let surface = SharedStore.shared.activeSurfaces().first(where: { $0.id == identifier }),
+              surface.version == revision, surface.supportsWidget, surface.localWidget != nil else { throw IntentActionFailure() }
+        do {
+            try await WidgetRuntime.perform(surface, action:name, params: ActionPayload.decode(payload) ?? [:], family:family)
+        } catch { throw IntentActionFailure() }
+        return .result()
+    }
+}

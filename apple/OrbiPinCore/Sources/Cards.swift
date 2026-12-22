@@ -1,6 +1,6 @@
 import Foundation
 
-/// Metadata is descriptive only. The device never receives credentials or code.
+/// Automation metadata contains no cloud credentials or source code.
 public struct CardPermissions: Codable, Equatable, Hashable, Sendable {
     public let http: [String]?
     public let state: Bool?

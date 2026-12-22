@@ -11,6 +11,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
+    SWIFT_INCLUDE_PATHS: "$(SRCROOT)/WidgetEngine/include"
     SWIFT_STRICT_CONCURRENCY: minimal
     DEVELOPMENT_LANGUAGE: en
     CODE_SIGN_STYLE: Automatic
@@ -31,6 +32,12 @@ targets:
     platform: [iOS, macOS]
     sources:
       - path: OrbiPinCore/Sources
+      - path: WidgetEngine/OrbiVM.c
+        compilerFlags: "-w"
+      - path: ../skills/ui.js
+        buildPhase: resources
+      - path: ../skills/widget.js
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.orbipin.core
@@ -79,8 +86,16 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.orbipin.app
         PRODUCT_NAME: OrbiPin
-        CODE_SIGN_ENTITLEMENTS: OrbiPinApp/OrbiPinApp.entitlements
-        INFOPLIST_FILE: OrbiPinApp/Info.plist
+        # For legacy profiles without HealthKit, HomeKit and WeatherKit use NO.
+        ORBIPIN_SYSTEMS: "YES"
+        ORBIPIN_ENTITLEMENTS_NO: OrbiPinApp/OrbiPinApp.entitlements
+        ORBIPIN_ENTITLEMENTS_YES: OrbiPinApp/OrbiPinApp+Systems.entitlements
+        ORBIPIN_SYSTEM_FLAGS_YES: "ORBIPIN_WEATHER ORBIPIN_HEALTH ORBIPIN_HOME"
+        CODE_SIGN_ENTITLEMENTS: "$(ORBIPIN_ENTITLEMENTS_$(ORBIPIN_SYSTEMS))"
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) $(ORBIPIN_SYSTEM_FLAGS_$(ORBIPIN_SYSTEMS))"
+        ORBIPIN_INFO_NO: OrbiPinApp/Info-Legacy.plist
+        ORBIPIN_INFO_YES: OrbiPinApp/Info.plist
+        INFOPLIST_FILE: "$(ORBIPIN_INFO_$(ORBIPIN_SYSTEMS))"
         PROVISIONING_PROFILE_SPECIFIER: "$(ORBIPIN_APP_PROFILE)"
         GENERATE_INFOPLIST_FILE: YES
         DEVELOPMENT_LANGUAGE: en

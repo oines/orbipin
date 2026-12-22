@@ -13,3 +13,10 @@
 "pause" = "Pause";
 "resume" = "Resume";
 "snooze" = "Snooze";
+"foreground" = "Open OrbiPin and try this action there.";
+"cancelled" = "The action was canceled.";
+"tooLarge" = "This item is too large to use in a widget.";
+"timedOut" = "The device did not respond in time.";
+"disk %1$@ %2$@" = "%1$@ available of %2$@.";
+"disk" = "Device storage";
+"paste" = "Paste text";

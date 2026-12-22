@@ -75,7 +75,7 @@ struct OrbiPinWidgetEntryView: View {
         switch entry.status {
         case .surface:
             if let surface = entry.surface {
-                surfaceView(surface)
+                surfaceView(surface).privacySensitive(surface.localWidget != nil)
             } else {
                 messageView("widget.state.ended")
             }
@@ -121,7 +121,7 @@ struct OrbiPinWidgetEntryView: View {
             variant: family.orbiVariant,
             title: surface.cardTitle ?? surface.title,
             surfaceId: surface.id,
-            interaction: WidgetInteraction.make(),
+            interaction: WidgetInteraction.make(surface: surface, variant: family.orbiVariant),
             context: .widget
         )
         .frame(
@@ -191,8 +191,28 @@ extension WidgetFamily {
 /// Interactive widget controls backed by the generic precompiled `OrbiPinActionIntent`,
 /// which executes in the widget extension process and triggers a timeline reload.
 enum WidgetInteraction {
-    static func make() -> OrbiPinInteraction {
-        OrbiPinInteraction(
+    static func make(surface: Surface, variant: ViewVariant) -> OrbiPinInteraction {
+        if surface.localWidget != nil {
+            let needsConsent = WidgetRuntime.needsConsent(surface)
+            func control(_ node: ButtonNode, _ label: AnyView) -> AnyView {
+                if needsConsent, let url = WidgetLinks.surfaceURL(surfaceId: surface.id) {
+                    return AnyView(Link(destination:url) { label })
+                }
+                return AnyView(Button(intent: LocalWidgetIntent(surface,id:node.actionId,params:node.params,variant:variant)) { label }
+                    .orbiButtonStyle(node.resolvedStyle))
+            }
+            return OrbiPinInteraction(custom: control, button: { node, _ in
+                control(node, AnyView(OrbiPinButtonLabel(node:node)))
+            }, toggle: { node, _ in
+                if needsConsent, let url = WidgetLinks.surfaceURL(surfaceId:surface.id) {
+                    return AnyView(Link(destination:url) { OrbiPinToggleLabel(node:node) })
+                }
+                return AnyView(Toggle(isOn:node.isOn, intent:LocalWidgetIntent(surface,id:node.actionId,params:node.params,variant:variant)) {
+                    OrbiPinToggleLabel(node:node)
+                }.toggleStyle(.switch))
+            })
+        }
+        return OrbiPinInteraction(
             button: { node, surfaceId in
                 AnyView(
                     Button(

@@ -14,7 +14,10 @@ final class RequestInbox: ObservableObject {
     private var target: String?
     private var loading = false
     private var refreshAgain = false
-    private var registered = false
+    private var registeredQuick: [String]?
+    @Published private(set) var quickEnabled = false
+    @Published private(set) var quickSyncFailed = false
+    private static let quickKey = "OrbiPin.quickRequestApproval.device"
     private var owner: String?
     private var revision = UUID()
 
@@ -32,7 +35,14 @@ final class RequestInbox: ObservableObject {
         submitting = false
         notice = nil
         problem = nil
-        registered = false
+        registeredQuick = nil
+        quickEnabled = false
+        quickSyncFailed = false
+        UserDefaults.standard.removeObject(forKey: Self.quickKey)
+        Task {
+            let old = await RequestNotifications.delivered()
+            if owner == nil { RequestNotifications.clear(old) }
+        }
         journal.clear()
         NativeEventReferences.shared.clear()
     }
@@ -49,16 +59,30 @@ final class RequestInbox: ObservableObject {
         Task { await refresh() }
     }
 
-    func monitor(deviceID: String) async {
+    private func bind(to deviceID: String) {
         if let owner, owner != deviceID { reset() }
         owner = deviceID
-        while !Task.isCancelled {
+        quickEnabled = UserDefaults.standard.string(forKey: Self.quickKey) == deviceID
+    }
+
+    func setQuickEnabled(_ enabled: Bool) {
+        guard let owner, valid(owner, revision) else { return }
+        quickEnabled = enabled
+        UserDefaults.standard.set(enabled ? owner : nil, forKey: Self.quickKey)
+        registeredQuick = nil
+        receive()
+    }
+
+    func monitor(deviceID: String) async {
+        guard !Task.isCancelled, session.store.deviceId == deviceID else { return }
+        bind(to: deviceID)
+        while !Task.isCancelled, session.store.deviceId == deviceID {
             await refresh()
             try? await Task.sleep(for: .seconds(opened == nil ? 60 : 10))
         }
     }
 
-    func background() { registered = false }
+    func background() { registeredQuick = nil }
 
     func refresh() async {
         guard let deviceID = owner, let client = session.management, valid(deviceID, revision),
@@ -73,22 +97,42 @@ final class RequestInbox: ObservableObject {
             }
         }
         let generation = revision
-        if !registered {
+        let quick = quickEnabled ? await RequestNotifications.enabledKinds() : []
+        guard valid(deviceID, generation), !Task.isCancelled, !submitting else { return }
+        if !quickEnabled && !quick.isEmpty { refreshAgain = true; return }
+        if registeredQuick != quick {
+            let kinds = NativeOperations.supportedTypes + ["location.get"]
             do {
-                try await client.registerRequests(kinds: NativeOperations.supportedTypes + ["location.get"])
-                guard valid(deviceID, generation) else { return }
-                registered = true
+                do {
+                    try await client.registerRequests(kinds: kinds, quick: quick)
+                    guard valid(deviceID, generation) else { return }
+                    registeredQuick = quick
+                    quickSyncFailed = false
+                } catch OrbiPinError.server(409, "no_compatible_device", _) where UIDevice.current.userInterfaceIdiom == .phone {
+                    // A v1 server only accepts iPhones and has no quick approvals.
+                    guard valid(deviceID, generation) else { return }
+                    try await client.registerRequests(kinds: kinds)
+                    guard valid(deviceID, generation) else { return }
+                    registeredQuick = []
+                    quickSyncFailed = quickEnabled
+                }
             } catch {
+                guard valid(deviceID, generation) else { return }
+                quickSyncFailed = true
                 if target != nil { notice = AppMessage.forError(error) }
-                return
+                // A registration failure must not block existing receipts
+                // or the original pending inbox during a rolling upgrade.
             }
         }
         await retryReceipts(client: client, owner: deviceID, generation: generation)
         guard valid(deviceID, generation), !submitting else { return }
         do {
+            let delivered = await RequestNotifications.delivered()
+            guard valid(deviceID, generation), !submitting else { return }
             let requests = try await client.pendingRequests()
             guard valid(deviceID, generation), !submitting else { return }
             pending = requests.filter { $0.isPending }
+            RequestNotifications.clear(delivered, keeping: Set(pending.map(\.id)))
             if let current = opened, !pending.contains(where: { $0.id == current.id }) {
                 let remote = try await client.deviceRequest(id: current.id)
                 guard valid(deviceID, generation), opened?.id == current.id, !submitting else { return }
@@ -129,12 +173,48 @@ final class RequestInbox: ObservableObject {
         finish(request, message: requestText("expired"))
     }
 
+    func expirePending() {
+        if let opened, !opened.isPending { expire(opened) }
+        pending.removeAll { !$0.isPending }
+        receive()
+    }
+
     func afterDismissal() {
         if target != nil { receive() }
     }
 
-    func reject(_ request: DeviceRequest) async {
-        guard let client = session.management, let deviceID = owner, !submitting, opened?.id == request.id else { return }
+    /// An authenticated notification action can start the app with no scene.
+    /// Re-fetch over the installation's management session. No notification
+    /// field is used to perform a write, and a failure never replays a write.
+    func respond(to decision: RequestNotificationDecision) async {
+        session.resumeAfterUnlock()
+        guard session.isSignedIn, let deviceID = session.store.deviceId else { return }
+        if session.management == nil { await session.refresh() }
+        guard session.store.deviceId == deviceID, let client = session.management else { return }
+        if owner != deviceID { bind(to: deviceID) }
+        let generation = revision
+        guard valid(deviceID, generation), !submitting else { return }
+        do {
+            let item = try await client.deviceRequest(id: decision.id)
+            guard valid(deviceID, generation), !submitting, item.id == decision.id else { return }
+            guard item.isPending else { finish(item, message: item.unavailableMessage); return }
+            if decision.declined {
+                await reject(item, notification: true)
+            } else if opened == nil, quickEnabled, UIApplication.shared.isProtectedDataAvailable,
+                      decision.matches(item), RequestNotifications.authorizedKinds.contains(item.type) {
+                let submission = RequestSubmission(request: item, selection: .write(item.inputs, [0]))
+                await confirm(submission, using: NativeOperations(), success: requestFormat("done", item.action),
+                              notification: true)
+            }
+            if valid(deviceID, generation) { receive(item.id) }
+        } catch {
+            if valid(deviceID, generation) { receive(decision.id) }
+        }
+    }
+
+    func reject(_ request: DeviceRequest, notification: Bool = false) async {
+        guard let client = session.management, let deviceID = owner, !submitting,
+              notification || opened?.id == request.id, valid(deviceID, revision) else { return }
         let generation = revision
         submitting = true
         problem = nil
@@ -148,9 +228,10 @@ final class RequestInbox: ObservableObject {
         }
     }
 
-    func confirm(_ submission: RequestSubmission, using operations: NativeOperations, success: String) async {
+    func confirm(_ submission: RequestSubmission, using operations: NativeOperations, success: String,
+                 notification: Bool = false) async {
         let item = submission.request
-        guard !submitting, let client = session.management, let deviceID = owner, opened == item,
+        guard !submitting, let client = session.management, let deviceID = owner, notification ? opened == nil : opened == item,
               valid(deviceID, revision) else { return }
         guard item.isPending else { expire(item); return }
         let generation = revision
@@ -162,9 +243,18 @@ final class RequestInbox: ObservableObject {
             guard try !journal.contains(item.id) else { finish(item, message: requestText("unknown")); return }
             let claimed = try await client.claimRequest(id: item.id, claimId: claimID)
             guard valid(deviceID, generation) else { return }
-            guard claimed.id == item.id, claimed.status == "executing", claimed.type == item.type,
-                  claimed.params == item.params, claimed.items == item.items else {
+            guard claimed.id == item.id, claimed.status == "executing" else {
                 finish(item, message: claimed.unavailableMessage)
+                return
+            }
+            guard claimed.type == item.type, claimed.params == item.params, claimed.items == item.items,
+                  claimed.source == item.source, claimed.sourceType == item.sourceType,
+                  claimed.reason == item.reason, claimed.deadline > .now else {
+                // A renamed requester or changed prompt isn't what the user
+                // reviewed. Report that no operation ran instead of executing it.
+                _ = try? await client.resolveRequest(id: item.id,
+                    receipt: DeviceReceipt(claimId: claimID, status: "failed", error: "conflict"))
+                if valid(deviceID, generation) { finish(item, message: requestText("unavailable")) }
                 return
             }
             var entry = RequestJournal.Entry(deviceID: deviceID, requestID: item.id,
@@ -180,8 +270,17 @@ final class RequestInbox: ObservableObject {
             }
             let receipt = await submission.run(claimID: claimID) { type, fields in
                 // Once claimed, the receipt deadline supersedes the review deadline.
-                guard self.valid(deviceID, generation), self.opened == item, claimed.deadline > .now,
-                      UIApplication.shared.applicationState == .active else { throw CancellationError() }
+                guard self.valid(deviceID, generation), claimed.deadline > .now else { throw CancellationError() }
+                if notification {
+                    guard self.quickEnabled, UIApplication.shared.isProtectedDataAvailable,
+                          RequestNotifications.authorizedKinds.contains(type) else {
+                        throw NativeOperationError.permissions
+                    }
+                    return try await operations.executeLocal(type: type, params: fields)
+                }
+                guard self.opened == item, UIApplication.shared.applicationState == .active else {
+                    throw CancellationError()
+                }
                 return try await operations.execute(type: type, params: fields)
             }
             guard valid(deviceID, generation) else { return }
@@ -190,7 +289,7 @@ final class RequestInbox: ObservableObject {
             let stored = (try? journal.record(entry)) != nil
             do {
                 let result = try await client.resolveRequest(id: item.id, receipt: receipt)
-                guard valid(deviceID, generation) else { return }
+                guard valid(deviceID, generation), result.id == item.id else { return }
                 journal.discard(item.id)
                 guard result.status == receipt.status else { finish(item, message: result.unavailableMessage); return }
                 finish(item, message: receipt.completionMessage(success: success))
@@ -216,6 +315,11 @@ final class RequestInbox: ObservableObject {
         revision = UUID()
         submitting = false
         pending.removeAll { $0.id == request.id }
+        if target == request.id { target = nil }
+        Task {
+            let notifications = await RequestNotifications.delivered()
+            RequestNotifications.clear(notifications.filter { $0.value == request.id })
+        }
         if opened?.id == request.id { opened = nil }
         notice = message
     }
@@ -229,6 +333,7 @@ final class RequestInbox: ObservableObject {
                 guard valid(owner, generation), result.id == entry.requestID else { return }
                 journal.discard(entry.requestID)
             } catch OrbiPinError.server(let status, _, _) where [404, 409, 410].contains(status) {
+                guard valid(owner, generation) else { return }
                 journal.discard(entry.requestID)
             } catch { return }
         }
@@ -260,7 +365,7 @@ struct RequestHost: ViewModifier {
     @Environment(\.scenePhase) private var phase
 
     private var activeDevice: String? {
-        guard UIDevice.current.userInterfaceIdiom == .phone, phase == .active,
+        guard [.phone, .pad].contains(UIDevice.current.userInterfaceIdiom), phase == .active,
               session.isSignedIn, session.management != nil else { return nil }
         return session.store.deviceId
     }
@@ -270,6 +375,11 @@ struct RequestHost: ViewModifier {
             .environmentObject(inbox)
             .task(id: activeDevice) {
                 if let id = activeDevice { await inbox.monitor(deviceID: id) }
+            }
+            .task(id: inbox.pending.map(\.deadline).min()) {
+                guard let earliest = inbox.pending.map(\.deadline).min() else { return }
+                try? await Task.sleep(for: .seconds(max(0, earliest.timeIntervalSinceNow)))
+                if !Task.isCancelled { inbox.expirePending() }
             }
             .onChange(of: session.isSignedIn) { _, signedIn in
                 if !signedIn { inbox.reset() }
@@ -306,29 +416,32 @@ struct RequestQueue: View {
     var body: some View {
         if !inbox.pending.isEmpty {
             VStack(spacing: 9) {
-                HStack(spacing: 7) {
-                    Text(requestText("pending")).font(.headline)
-                    Text(String(inbox.pending.count)).foregroundStyle(.secondary)
-                    Spacer()
-                    if inbox.pending.count > 2 {
-                        Button {
-                            withAnimation { expanded.toggle() }
-                        } label: {
-                            Label(expanded ? requestText("collapse") : requestFormat("more", inbox.pending.count - 2),
-                                  systemImage: expanded ? "chevron.up" : "chevron.down")
+                if inbox.pending.count > 1 {
+                    HStack(spacing: 7) {
+                        Text(requestText("pending")).font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                        Text(String(inbox.pending.count)).foregroundStyle(.secondary)
+                        Spacer()
+                        if inbox.pending.count > 2 {
+                            Button {
+                                withAnimation { expanded.toggle() }
+                            } label: {
+                                Label(expanded ? requestText("collapse") : requestFormat("more", inbox.pending.count - 2),
+                                      systemImage: expanded ? "chevron.up" : "chevron.down")
+                            }
+                            .font(.subheadline)
                         }
-                        .font(.subheadline)
                     }
-                }.padding(.horizontal, 4)
+                }
                 VStack(spacing: 0) {
                     ForEach(inbox.pending.prefix(expanded ? inbox.pending.count : 2)) { item in
-                        if item.id != inbox.pending.first?.id { Divider().padding(.leading, 64) }
+                        if item.id != inbox.pending.first?.id { Divider().padding(.leading, 58) }
                         Button { inbox.open(item) } label: {
                             HStack(spacing: 12) {
                                 Image(systemName: item.symbol)
-                                    .font(.title3).foregroundStyle(item.color)
-                                    .frame(width: 38, height: 38)
-                                    .background(item.color.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+                                    .font(.body.weight(.medium)).foregroundStyle(item.color)
+                                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                                    .frame(width: 32, height: 32)
+                                    .background(item.color.opacity(0.12), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(item.headline).font(.headline).lineLimit(2)
                                     Text(item.source + " · " + item.reason).font(.subheadline)
@@ -342,7 +455,7 @@ struct RequestQueue: View {
                         .buttonStyle(.plain)
                     }
                 }
-                .background(AppStyle.surface, in: RoundedRectangle(cornerRadius: 20))
+                .background(AppStyle.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
             }
             .onChange(of: inbox.pending.count) { _, count in if count <= 2 { expanded = false } }
         }

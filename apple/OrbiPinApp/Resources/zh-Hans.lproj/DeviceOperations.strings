@@ -13,3 +13,10 @@
 "pause" = "暂停";
 "resume" = "继续";
 "snooze" = "稍后提醒";
+"foreground" = "请打开 OrbiPin，在 App 内执行此操作。";
+"cancelled" = "操作已取消。";
+"tooLarge" = "内容太大，无法用于小组件。";
+"timedOut" = "设备响应超时。";
+"disk %1$@ %2$@" = "可用 %1$@，总共 %2$@。";
+"disk" = "设备存储空间";
+"paste" = "粘贴文本";

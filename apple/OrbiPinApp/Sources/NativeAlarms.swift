@@ -6,9 +6,38 @@ import OrbiPinCore
 import SwiftUI
 
 @available(iOS 26, *)
+struct ManagedClock: Identifiable {
+    let alarm: Alarm
+    let fields: OperationFields
+
+    var id: UUID { alarm.id }
+    var isTimer: Bool { alarm.schedule == nil }
+    var title: String { fields.textValue("title") ?? nativeString(isTimer ? "timer" : "alarm") }
+}
+
+@available(iOS 26, *)
 extension NativeOperations {
     func authorizeAlarms() async throws -> Bool {
         try await AlarmManager.shared.requestAuthorization() == .authorized
+    }
+
+    // Reading the clock tab must never bring up a permission prompt.
+    func managedClocks() throws -> [ManagedClock] {
+        let manager = AlarmManager.shared
+        guard manager.authorizationState == .authorized else { throw NativeOperationError.permissions }
+        let alarms = try manager.alarms
+        let titles = labels(for: alarms)
+        return alarms.map { ManagedClock(alarm: $0, fields: record($0, labels: titles)) }
+    }
+
+    func changeClock(_ clock: ManagedClock, type: String, changes: OperationFields) async throws {
+        guard AlarmManager.shared.authorizationState == .authorized else { throw NativeOperationError.permissions }
+        let id = clock.id.uuidString
+        var params = changes
+        params["id"] = .string(id)
+        // Match the exact record the person saw, even if another client changed it while editing.
+        try verifyTarget(.object(clock.fields), type: type, id: id, preview: true)
+        _ = try await performClock(type, params, preview: false)
     }
 
     // AlarmKit returns state and schedule but not the display title. Keep only

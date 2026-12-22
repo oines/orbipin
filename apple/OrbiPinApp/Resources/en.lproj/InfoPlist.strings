@@ -1,6 +1,13 @@
-"NSLocationWhenInUseUsageDescription" = "Preview your precise location on the map. OrbiPin shares it once with the request sender only if you confirm.";
 "NSLocationTemporaryUsageDescriptionDictionary.ShareOnce" = "Show your precise location for this request so you can decide whether to share it.";
 "NSCalendarsFullAccessUsageDescription" = "Find events to preview, share your selection, or change the events you confirm.";
 "NSCalendarsWriteOnlyAccessUsageDescription" = "Save the events you approve in Calendar.";
 "NSRemindersFullAccessUsageDescription" = "Preview reminders, share your selection, or change the reminders and lists you confirm.";
 "NSAlarmKitUsageDescription" = "Set alarms and timers you approve on this device, even when it is silent or a Focus is on.";
+"NSBluetoothAlwaysUsageDescription" = "Find and operate nearby Bluetooth accessories when you use a widget.";
+"NSCameraUsageDescription" = "Take a photo for the widget you are using.";
+"NSAppleMusicUsageDescription" = "Find and play songs in your media library.";
+"NSSpeechRecognitionUsageDescription" = "Transcribe audio you select on this device.";
+"NSHealthShareUsageDescription" = "Show steps, walking and running distance, active energy, heart rate, water intake, and workouts in widgets you enable.";
+"NSHealthUpdateUsageDescription" = "Log water intake in Health when you tap a widget control.";
+"NSHomeKitUsageDescription" = "Show your home accessories and scenes, control accessories, and run scenes when you tap a widget control.";
+"NSLocationWhenInUseUsageDescription" = "Use your precise location for an action you start, or review it on a map before sharing it with a requester.";

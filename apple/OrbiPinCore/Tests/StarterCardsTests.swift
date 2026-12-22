@@ -74,4 +74,32 @@ final class StarterCardsTests: XCTestCase {
         XCTAssertFalse(receipt.failed(in: [older, retry]))
         XCTAssertTrue(receipt.failed(in: [failed]))
     }
+
+    func testWordStarterRunsLocallyAndInstallsTheSameTemplate() async throws {
+        for language in [StarterCard.Language.en, .zh] {
+            let example = WordStarter(language: language)
+            let surface = example.card.primary
+            let widget = try XCTUnwrap(surface.localWidget)
+            XCTAssertTrue(widget.hosts.isEmpty)
+            XCTAssertTrue(widget.operations.isEmpty)
+            let payload = try JSONEncoder().encode(example)
+            XCTAssertEqual(try JSONDecoder().decode(LocalWidgetDefinition.self, from: payload), widget)
+            let rendered = WidgetRuntime.rendered(surface, state: [:])
+            XCTAssertEqual(rendered.view.version, 3)
+            XCTAssertNotNil(rendered.view.variants?.widgetSmall?.widget)
+            XCTAssertNotNil(rendered.view.variants?.widgetMedium?.widget)
+            XCTAssertNotNil(rendered.view.variants?.lockScreenRectangular?.widget)
+            XCTAssertNotNil(rendered.view.variants?.menuBar?.widget)
+            let flipped = try await WidgetRuntime.simulate(surface, action: "flip", state: [:])
+            XCTAssertEqual(flipped["revealed"], .bool(true))
+            let next = try await WidgetRuntime.simulate(surface, action: "next", state: flipped)
+            XCTAssertEqual(next["index"], .number(1))
+            XCTAssertEqual(next["revealed"], .bool(false))
+            let detail = WidgetRuntime.rendered(surface, detail: true, state: next)
+            XCTAssertEqual(detail.view.root.widget?["type"], .string("vstack"))
+            XCTAssertNotEqual(detail.view.root.widget, rendered.view.root.widget)
+            let fresh = WidgetRuntime.rendered(surface, state: [:])
+            XCTAssertEqual(fresh.view.root.widget, rendered.view.root.widget)
+        }
+    }
 }

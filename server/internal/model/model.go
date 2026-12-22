@@ -204,7 +204,19 @@ type CardPatch struct {
 	Locations *[]string `json:"locations"`
 }
 
+// LocalWidgetDefinition is authored by the account's Agent. Device-local state
+// never appears on the wire. View remains a v2 fallback for installed clients.
+type LocalWidgetDefinition struct {
+	Source       string          `json:"source"`
+	Data         json.RawMessage `json:"data"`
+	Hosts        []string        `json:"hosts"`
+	Operations   []string        `json:"operations"`
+	Detail       bool            `json:"detail"`
+	AutomationID string          `json:"automationId,omitempty"`
+}
+
 type Surface struct {
+	LocalWidget *LocalWidgetDefinition `json:"localWidget,omitempty"`
 	CardMetadata
 	Cycle         int             `json:"cycle"`
 	ID            string          `json:"id"`

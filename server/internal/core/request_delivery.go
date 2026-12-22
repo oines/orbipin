@@ -10,8 +10,7 @@ import (
 	"github.com/orbipin/orbipin/server/internal/model"
 )
 
-// Requests share APNs transport with ordinary alerts, but never broadcast or
-// enter the shared event feed. Only the addressed iPhone can fetch the data.
+// Request alerts use only the eligible installation snapshot and never enter the shared event feed.
 func (d *dispatcher) drainRequests(ctx context.Context) {
 	for i := 0; i < 10 && ctx.Err() == nil; i++ {
 		n, err := d.db.ClaimRequestDelivery(model.NowMs())
@@ -28,7 +27,12 @@ func (d *dispatcher) drainRequests(ctx context.Context) {
 		var retry int64
 		id, err := uuid.Parse(n.ID)
 		if err == nil && d.push.Configured() {
-			payload, err := apns.RequestPayload(id)
+			var payload []byte
+			if n.Interactive {
+				payload, err = apns.InteractiveRequestPayload(id, n.Preview)
+			} else {
+				payload, err = apns.RequestPayload(id)
+			}
 			if err == nil {
 				req, cancel := context.WithTimeout(ctx, 15*time.Second)
 				err = d.push.Send(req, n.Token, payload, apns.SendOptions{NotificationID: n.ID, PushType: "alert", Topic: d.push.Topic(), Priority: "10"})

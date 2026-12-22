@@ -72,6 +72,12 @@ echo 'export function run() { orbipin.notify({key:"build-42",title:"构建完成
 
 ## 执行边界
 
-检查器使用 moejs、托管版宿主调用限额和真实视图校验，脚本上限 64 KiB，执行期限 8 秒，JS 内存上限 32 MiB。HTTP 调用只返回 fixture 数据，未经声明的 URL 会报错。命名授权使用模拟值，不能读取真实凭据。脚本无法访问进程环境、持久数据库或推送服务。
+预览云端程序时，检查器使用 moejs、托管版宿主调用限额和真实视图校验，脚本上限 64 KiB，执行期限 8 秒，JS 内存上限 32 MiB。HTTP 调用只返回 fixture 数据，未经声明的 URL 会报错。命名授权使用模拟值，不能读取真实凭据。脚本无法访问进程环境、持久数据库或推送服务。
 
 本机版本在进程内运行，未启用生产环境的 gVisor 系统隔离。只用它检查可信来源的代码，使用脱敏样本。不要把令牌或私密链接放进 fixture、脚本或预览输出。检查通过只表示本次输入能运行并发布有效结构，外部接口、真实授权与 Apple 设备显示仍需分别验证。
+
+## 本地小组件与 View v3
+
+使用 `orbipin-preview --widget widget.json --fixture steps.json --out draft-05` 模拟初始状态和每次点按后的各尺寸视图。可分别模拟 HTTP、系统操作及自动化写入。用 `images/manifest.json` 排查文字截断、尺寸和近似渲染项。完整输入、示例和能力边界见[离线预览说明](../../../skills/references/preview.md)。
+
+本地小组件脚本上限 32 KiB，JS 内存上限 8 MiB，每轮渲染或动作执行限时 1 秒，整次模拟限时 8 秒。每次点按最多调用 12 次模拟操作。带 `--widget` 时，检查器会逐步核对渲染结果与[小组件权限声明](../../../skills/references/widgets.md#permissions-and-destinations)。单独输入 View v3 快照时，没有权限清单可供比对，只检查链接和图片地址格式。

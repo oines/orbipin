@@ -28,14 +28,14 @@ struct OrbiPinTimelineProvider: AppIntentTimelineProvider {
         if context.isPreview {
             // No network for gallery previews: use the App Group cache only.
             let cached = SharedStore.shared.activeSurfaces()
-            return resolve(surfaces: cached, targetId: targetId, serverConfirmed: false, isPreview: true)
+            return resolve(variant: context.family.orbiVariant, surfaces: cached, targetId: targetId, serverConfirmed: false, isPreview: true)
         }
-        return await loadEntry(targetId: targetId, timeout: 3)
+        return await loadEntry(variant: context.family.orbiVariant, targetId: targetId, timeout: 3)
     }
 
     func timeline(for configuration: OrbiPinWidgetConfigurationIntent, in context: Context) async -> Timeline<OrbiPinWidgetEntry> {
         let deviceID = SharedStore.shared.deviceId
-        let entry = await loadEntry(targetId: configuration.surface?.id, timeout: 6)
+        let entry = await loadEntry(variant: context.family.orbiVariant, targetId: configuration.surface?.id, timeout: 6)
         if let deviceID, let surface = entry.surface {
             // Widgets cannot load remote images asynchronously; prefetch into the shared cache.
             await ImageCache.shared.prefetch(urls: surface.view.imageURLs(), deviceID: deviceID, timeout: 2.5)
@@ -52,14 +52,20 @@ struct OrbiPinTimelineProvider: AppIntentTimelineProvider {
         return Timeline(entries: [entry], policy: .after(next))
     }
 
-    private func loadEntry(targetId: String?, timeout: TimeInterval) async -> OrbiPinWidgetEntry {
+    private func loadEntry(variant: ViewVariant, targetId: String?, timeout: TimeInterval) async -> OrbiPinWidgetEntry {
+        let store = SharedStore.shared
+        if let surface = Card.resolveWidget(targetId, in: store.activeSurfaces()),
+           surface.localWidget != nil, WidgetRuntime.recentlyChanged(surface.id) {
+            return OrbiPinWidgetEntry(date: Date(), surface: WidgetRuntime.rendered(surface, variant: variant), status: .surface)
+        }
         guard let snapshot = await WidgetSnapshot.load(timeout: timeout) else {
             return OrbiPinWidgetEntry(date: Date(), surface: nil, status: .signedOut)
         }
-        return resolve(surfaces: snapshot.surfaces, targetId: targetId, serverConfirmed: snapshot.confirmed, isPreview: false)
+        return resolve(variant: variant, surfaces: snapshot.surfaces, targetId: targetId, serverConfirmed: snapshot.confirmed, isPreview: false)
     }
 
     private func resolve(
+        variant: ViewVariant,
         surfaces: [Surface],
         targetId: String?,
         serverConfirmed: Bool,
@@ -67,7 +73,7 @@ struct OrbiPinTimelineProvider: AppIntentTimelineProvider {
     ) -> OrbiPinWidgetEntry {
         let now = Date()
         if let surface = Card.resolveWidget(targetId, in: surfaces) {
-            return OrbiPinWidgetEntry(date: now, surface: surface, status: .surface)
+            return OrbiPinWidgetEntry(date: now, surface: WidgetRuntime.rendered(surface, variant: variant), status: .surface)
         }
         if let targetId {
             if let card = Card.group(surfaces).first(where: { $0.matches(targetId) }) {

@@ -1,6 +1,13 @@
-"NSLocationWhenInUseUsageDescription" = "在地图上预览你的精准位置。只有你确认后，OrbiPin 才会向请求方分享这一次位置。";
 "NSLocationTemporaryUsageDescriptionDictionary.ShareOnce" = "在地图上预览本次请求的精准位置，供你决定是否分享。";
 "NSCalendarsFullAccessUsageDescription" = "预览日程，分享你选中的内容，或按你的确认修改日程。";
 "NSCalendarsWriteOnlyAccessUsageDescription" = "把你确认的日程添加到日历。";
 "NSRemindersFullAccessUsageDescription" = "预览提醒事项，分享你选中的内容，或按你的确认修改提醒事项和清单。";
 "NSAlarmKitUsageDescription" = "在这台设备上设置你确认的闹钟和计时器，静音或开启专注模式时也能响铃。";
+"NSBluetoothAlwaysUsageDescription" = "在你使用小组件时查找和操作附近的蓝牙配件。";
+"NSCameraUsageDescription" = "为正在使用的小组件拍摄照片。";
+"NSAppleMusicUsageDescription" = "查找和播放你媒体资料库中的歌曲。";
+"NSSpeechRecognitionUsageDescription" = "在这台设备上将你选择的音频转为文字。";
+"NSHealthShareUsageDescription" = "在你启用的小组件中显示步数、步行和跑步距离、活动能量、心率、饮水量和体能训练记录。";
+"NSHealthUpdateUsageDescription" = "点按小组件控件时，将饮水量记入「健康」。";
+"NSHomeKitUsageDescription" = "显示你家中的配件和场景，点按小组件控件时操作配件和运行场景。";
+"NSLocationWhenInUseUsageDescription" = "为你主动执行的操作获取精准位置，或在地图上确认位置后分享给请求方。";

@@ -111,8 +111,20 @@ func (s *Store) CommitExecutionWithRequests(job model.Job, versionID string, sta
 	if err := applyState(tx, job.ProgramID, state); err != nil {
 		return err
 	}
-	for _, change := range surfaces {
-		if change.Surface.ProgramID == nil || *change.Surface.ProgramID != job.ProgramID {
+	for i, change := range surfaces {
+		if w := change.Surface.LocalWidget; w != nil {
+			stored, err := scanSurface(tx.QueryRow("SELECT "+surfaceCols+" FROM surfaces WHERE id=? AND status='active' AND program_id IS NULL", change.Surface.ID))
+			if err != nil || stored.LocalWidget == nil || stored.LocalWidget.AutomationID != job.ProgramID {
+				return ErrSurfaceNotFound
+			}
+			if change.PreviousVersion != stored.Version {
+				return ErrSurfaceConflict
+			}
+			stored.LocalWidget.Data = w.Data
+			stored.Version = change.Surface.Version
+			stored.UpdatedAt = change.Surface.UpdatedAt
+			surfaces[i].Surface = *stored
+		} else if change.Surface.ProgramID == nil || *change.Surface.ProgramID != job.ProgramID {
 			return ErrSurfaceNotFound
 		}
 	}

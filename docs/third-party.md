@@ -24,3 +24,7 @@ APNs 客户端使用 Go 标准库处理 HTTP/2、TLS 和签名。脚本通过宿
 AuthenticationServices 提供 Apple 登录，Security 提供钥匙串存储。SwiftUI、WidgetKit、ActivityKit 和 App Intents 负责界面、小组件、实时活动与按钮操作。
 
 [XcodeGen 配置](../apple/project.yml)定义工程和目标。XcodeGen 仅用于生成工程，构建及测试步骤见 [Apple 客户端说明](../apple/README.md)。
+
+## 本地脚本引擎
+
+[QuickJS-NG v0.18.0](../apple/WidgetEngine/README.md) 编译进 Apple 客户端，只使用解释器，不启用系统模块。来源、校验值和许可声明保留在仓库与客户端资源内。

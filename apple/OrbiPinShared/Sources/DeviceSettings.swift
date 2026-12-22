@@ -1,9 +1,6 @@
 import AuthenticationServices
 import OrbiPinCore
 import SwiftUI
-#if os(iOS)
-import UserNotifications
-#endif
 
 struct DeviceSettings: View {
     @ObservedObject var session: DeviceSession
@@ -14,26 +11,36 @@ struct DeviceSettings: View {
     @State private var offline = false
     @State private var busy = false
     @State private var failure: String?
-    #if os(iOS)
-    @Environment(\.scenePhase) private var scenePhase
-    @State private var notificationsDenied = false
-    #endif
 
     var body: some View {
         Form {
             if session.managementStorageFailed {
                 Text("manage.storageWarning").foregroundStyle(.orange)
             }
-            if let client = session.management {
-                managementLinks(client)
-            }
-            #if os(iOS)
-            if notificationsDenied, let url = URL(string: UIApplication.openNotificationSettingsURLString) {
-                Section {
-                    Link(destination: url) {
-                        Label("device.notificationSettings", systemImage: "bell.slash")
+            Section {
+                if let client = session.management {
+                    NavigationLink { AgentAccessView(client: client) } label: {
+                        Label("manage.agents", systemImage: "person.crop.circle.badge.checkmark")
                     }
                 }
+                #if os(iOS)
+                NavigationLink { DevicePermissionsView() } label: {
+                    Label("manage.permissions", systemImage: "hand.raised")
+                }
+                .accessibilityIdentifier("settings.permissions")
+                #endif
+                if let client = session.management {
+                    NavigationLink { ManagedDevices(client: client, session: session) } label: {
+                        Label("manage.devices", systemImage: "desktopcomputer")
+                    }
+                    NavigationLink { CredentialList(client: client) } label: {
+                        Label("manage.credentials", systemImage: "key")
+                    }
+                }
+            }
+            #if os(iOS)
+            if session.management != nil, [.phone, .pad].contains(UIDevice.current.userInterfaceIdiom) {
+                RequestNotificationSettings()
             }
             #endif
             Section {
@@ -64,12 +71,6 @@ struct DeviceSettings: View {
         .navigationTitle("device.settings")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
-        .task(id: scenePhase) {
-            guard scenePhase == .active else { return }
-            let settings = await UNUserNotificationCenter.current().notificationSettings()
-            guard !Task.isCancelled else { return }
-            notificationsDenied = settings.authorizationStatus == .denied
-        }
         #endif
         .confirmationDialog("account.signOutTitle", isPresented: $confirmingSignOut, titleVisibility: .visible) {
             Button("account.signOut", role: .destructive) { Task { await signOut() } }
@@ -84,24 +85,6 @@ struct DeviceSettings: View {
             Button("common.cancel", role: .cancel) {}
         } message: { Text("device.localWarning") }
         .managementError($failure)
-    }
-
-    @ViewBuilder
-    private func managementLinks(_ client: ManagementClient) -> some View {
-        Section {
-            NavigationLink { AgentAccessView(client: client) } label: {
-                Label("manage.agents", systemImage: "person.crop.circle.badge.checkmark")
-            }
-            NavigationLink { ManagedDevices(client: client, session: session) } label: {
-                Label("manage.devices", systemImage: "desktopcomputer")
-            }
-            NavigationLink { CredentialList(client: client) } label: {
-                Label("manage.credentials", systemImage: "key")
-            }
-            NavigationLink { RunHistory(client: client, programID: nil) } label: {
-                Label("manage.history", systemImage: "clock.arrow.circlepath")
-            }
-        }
     }
 
     @MainActor

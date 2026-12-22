@@ -36,7 +36,7 @@ struct MacMenuBarLabel: View {
 
     var body: some View {
         if let card = selectedMenuCard(model.session.cards, selection), let surface = card.menuItem {
-            if let node = surface.view.variants?.menuBar {
+            if let node = WidgetRuntime.rendered(surface, variant: .menuBar).view.variants?.menuBar {
                 OrbiPinView(node: node, variant: .menuBar, surfaceId: surface.id).lineLimit(1)
             } else {
                 Label {

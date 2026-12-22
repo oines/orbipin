@@ -25,6 +25,12 @@ type box struct {
 }
 
 func (p *painter) measure(n Node, width int) *box {
+	if warning := str(n, "approximation"); warning != "" {
+		p.warn(warning)
+	}
+	if size := number(n, "font", 11); size < 11 {
+		p.warn("Small text may be hard to read")
+	}
 	b := &box{n: n, kind: str(n, "type"), align: str(n, "align"), pad: 2 * number(n, "padding", 0), gap: 2 * number(n, "gap", 8)}
 	frame, _ := n["frame"].(Node)
 	avail := max(1, min(width, 2*number(frame, "width", number(frame, "maxWidth", width)))-2*b.pad)
@@ -117,6 +123,9 @@ func (p *painter) measure(n Node, width int) *box {
 			b.px = 30
 			b.pad += 12
 		}
+		if v, ok := n["font"].(float64); ok {
+			b.px = max(2, int(v*2))
+		}
 		lines := number(n, "maxLines", 4)
 		if p.compact || b.kind != "text" {
 			lines = 1
@@ -167,6 +176,9 @@ func (p *painter) place(img *image.RGBA, b *box, r image.Rectangle) {
 		return
 	}
 	canvas := img.SubImage(r).(*image.RGBA)
+	if color := p.inkValue(b.n["background"]); color != "" {
+		pill(canvas, r, 2*number(b.n, "cornerRadius", 0), p.ink(color))
+	}
 	inner := r.Inset(b.pad)
 	if len(b.kids) == 0 {
 		p.leaf(canvas, b, r, inner)

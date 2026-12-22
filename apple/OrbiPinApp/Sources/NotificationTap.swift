@@ -20,10 +20,15 @@ struct NotificationTap: Sendable {
     }
 
     init?(action: String, remote: Bool, id: String, payload: [AnyHashable: Any]) {
-        guard remote, action == UNNotificationDefaultActionIdentifier,
+        guard remote,
               let aps = payload["aps"] as? [String: Any], aps["alert"] is [String: Any], aps["event"] == nil,
               let details = payload["orbipin"] as? [String: Any],
               let tap = details["onTap"] as? [String: Any], tap.count == 1 else { return nil }
+        if action != UNNotificationDefaultActionIdentifier {
+            guard action == RequestNotifications.inspect, tap["requestId"] != nil,
+                  let category = aps["category"] as? String,
+                  category == RequestNotifications.quick || category == RequestNotifications.review else { return nil }
+        }
         if let raw = tap["url"] as? String, let url = WidgetLinks.destination(raw) {
             target = .url(url)
         } else if let raw = (tap["notificationId"] ?? tap["requestId"]) as? String,

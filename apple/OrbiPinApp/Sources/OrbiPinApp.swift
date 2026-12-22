@@ -34,6 +34,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
         UNUserNotificationCenter.current().delegate = self
+        RequestNotifications.register()
+        WidgetRuntime.native = { operation, params, widgetID in
+            try await NativeOperations().executeLocal(type: operation, params: params, widgetID: widgetID)
+        }
         model.observeActivityTokens()
         return true
     }
@@ -63,7 +67,14 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
         withCompletionHandler completion: @escaping @Sendable () -> Void
     ) {
-        completeResponse(NotificationTap(response), completion: completion)
+        if let decision = RequestNotificationDecision(response) {
+            Task { @MainActor in
+                await model.requests.respond(to: decision)
+                completion()
+            }
+        } else {
+            completeResponse(NotificationTap(response), completion: completion)
+        }
     }
 
     nonisolated func completeResponse(_ tap: NotificationTap?, completion: @escaping @Sendable () -> Void) {
