@@ -93,7 +93,7 @@ func run(ctx context.Context, root string) error {
 type slotGroup interface {
 	assign(*exec.Cmd)
 	reset() error
-	close()
+	close() error
 }
 
 type supervisor struct {
@@ -134,20 +134,27 @@ func (s supervisor) serve(parent context.Context, l net.Listener) error {
 	<-ctx.Done()
 	l.Close()
 	slots.Wait()
+	// NotifyContext uses a signal-specific cause on normal shutdown. Keep
+	// that distinct from supervisor faults such as failed worker cleanup.
+	if parent.Err() != nil {
+		return parent.Err()
+	}
 	return context.Cause(ctx)
 }
 
 func (s supervisor) runSlot(ctx context.Context, incoming <-chan net.Conn) error {
-	var group slotGroup
-	if s.newGroup != nil {
-		var err error
-		if group, err = s.newGroup(); err != nil {
-			return err
-		}
-		defer group.close()
-	}
 	delay := 100 * time.Millisecond
 	for ctx.Err() == nil {
+		// A replacement child can be killed on entry into a previously
+		// killed cgroup. The slot survives, but each process tree gets a
+		// new group, created only after its predecessor has been removed.
+		var group slotGroup
+		if s.newGroup != nil {
+			var err error
+			if group, err = s.newGroup(); err != nil {
+				return err
+			}
+		}
 		attempt, stop := context.WithCancelCause(ctx)
 		cmd := s.command(attempt)
 		if group != nil {
@@ -158,7 +165,7 @@ func (s supervisor) runSlot(ctx context.Context, incoming <-chan net.Conn) error
 		if group != nil {
 			// Never accept a replacement until the previous process tree
 			// has gone, including descendants that kept a pipe open.
-			if cleanupErr := group.reset(); cleanupErr != nil {
+			if cleanupErr := errors.Join(group.reset(), group.close()); cleanupErr != nil {
 				return cleanupErr
 			}
 		}

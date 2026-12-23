@@ -88,7 +88,7 @@ func (g *linuxSlot) reset() error {
 	}
 }
 
-func (g *linuxSlot) close() {
+func (g *linuxSlot) close() error {
 	if g.kill != nil {
 		g.kill.Close()
 	}
@@ -96,5 +96,5 @@ func (g *linuxSlot) close() {
 		g.events.Close()
 	}
 	g.dir.Close()
-	os.Remove(g.dir.Name())
+	return os.Remove(g.dir.Name())
 }

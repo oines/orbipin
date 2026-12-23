@@ -1,11 +1,14 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -18,13 +21,28 @@ type testGroup struct {
 
 func (*testGroup) assign(*exec.Cmd) {}
 func (g *testGroup) reset() error   { return g.clean() }
-func (*testGroup) close()           {}
+func (*testGroup) close() error     { return nil }
+
+func TestParentSignalIsANormalStop(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	ctx, stop := context.WithCancelCause(t.Context())
+	stop(errors.New("terminated signal received"))
+	if err := (supervisor{}).serve(ctx, l); !errors.Is(err, context.Canceled) {
+		t.Fatalf("shutdown should be reported as cancellation, got %v", err)
+	}
+}
 
 func TestCrashReplacesOnlyTheCleanedSlot(t *testing.T) {
 	cleaning := make(chan struct{})
 	allow := make(chan struct{})
 	var once sync.Once
+	var groups atomic.Int32
 	f := startWithGroups(t, "", 5*time.Second, 10*time.Second, func() (slotGroup, error) {
+		groups.Add(1)
 		return &testGroup{clean: func() error {
 			once.Do(func() { close(cleaning); <-allow })
 			return nil
@@ -60,6 +78,9 @@ func TestCrashReplacesOnlyTheCleanedSlot(t *testing.T) {
 	}
 	if id := next.hold(t, "replacement"); id != fmt.Sprint(sandbox.ExecutionSlots+1) {
 		t.Fatal("unexpected worker", id)
+	}
+	if got := groups.Load(); got != sandbox.ExecutionSlots+1 {
+		t.Fatalf("replacement requires a fresh group, allocated %d groups", got)
 	}
 	next.release(t, "fresh")
 	for _, p := range peers {
