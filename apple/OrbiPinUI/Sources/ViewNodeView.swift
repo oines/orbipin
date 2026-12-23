@@ -1,5 +1,8 @@
 import OrbiPinCore
 import SwiftUI
+#if os(iOS) && !ORBIPIN_OFFLINE_RENDERER
+import WidgetKit
+#endif
 #if canImport(UIKit)
 import UIKit
 #elseif canImport(AppKit)
@@ -263,10 +266,24 @@ struct NodeView: View {
     }
 
     #if !ORBIPIN_OFFLINE_RENDERER
+    @ViewBuilder
     private func styledImage(_ image: Image, fit: ImageFit) -> some View {
+        #if os(iOS)
+        if #available(iOS 18.0, *), env.context == .widget {
+            image
+                .resizable()
+                .widgetAccentedRenderingMode(.desaturated)
+                .aspectRatio(contentMode: fit == .fill ? .fill : .fit)
+        } else {
+            image
+                .resizable()
+                .aspectRatio(contentMode: fit == .fill ? .fill : .fit)
+        }
+        #else
         image
             .resizable()
             .aspectRatio(contentMode: fit == .fill ? .fill : .fit)
+        #endif
     }
 
     private func platformImage(_ image: PlatformImage) -> Image {
