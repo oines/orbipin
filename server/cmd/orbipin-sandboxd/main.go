@@ -74,10 +74,10 @@ func run(ctx context.Context, root string) error {
 	if err := os.Chmod(socket, 0660); err != nil {
 		return err
 	}
-	s := supervisor{command: func(ctx context.Context) *exec.Cmd {
+	s := supervisor{state: state, command: func(ctx context.Context, root string) *exec.Cmd {
 		var id [16]byte
 		rand.Read(id[:])
-		cmd := exec.CommandContext(ctx, runsc, "--root="+state, "--rootless=true", "--ignore-cgroups=true",
+		cmd := exec.CommandContext(ctx, runsc, "--root="+root, "--rootless=true", "--ignore-cgroups=true",
 			"--network=none", "--platform=systrap", "--directfs=false", "run", "op-"+hex.EncodeToString(id[:]))
 		cmd.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "HOME=/", "GOMAXPROCS=1", "TZ=UTC"}
 		return cmd
@@ -97,8 +97,9 @@ type slotGroup interface {
 }
 
 type supervisor struct {
+	state              string
 	newGroup           func() (slotGroup, error)
-	command            func(context.Context) *exec.Cmd
+	command            func(context.Context, string) *exec.Cmd
 	startup, execution time.Duration
 }
 
@@ -149,14 +150,20 @@ func (s supervisor) runSlot(ctx context.Context, incoming <-chan net.Conn) error
 		// killed cgroup. The slot survives, but each process tree gets a
 		// new group, created only after its predecessor has been removed.
 		var group slotGroup
+		root := s.state
 		if s.newGroup != nil {
 			var err error
 			if group, err = s.newGroup(); err != nil {
 				return err
 			}
+			// A killed runsc can leave sockets, locks and state behind.
+			// Isolate its root so cleanup never touches another worker.
+			if root, err = os.MkdirTemp(s.state, "runsc-"); err != nil {
+				return errors.Join(err, group.close())
+			}
 		}
 		attempt, stop := context.WithCancelCause(ctx)
-		cmd := s.command(attempt)
+		cmd := s.command(attempt, root)
 		if group != nil {
 			group.assign(cmd)
 		}
@@ -166,6 +173,9 @@ func (s supervisor) runSlot(ctx context.Context, incoming <-chan net.Conn) error
 			// Never accept a replacement until the previous process tree
 			// has gone, including descendants that kept a pipe open.
 			if cleanupErr := errors.Join(group.reset(), group.close()); cleanupErr != nil {
+				return cleanupErr
+			}
+			if cleanupErr := os.RemoveAll(root); cleanupErr != nil {
 				return cleanupErr
 			}
 		}

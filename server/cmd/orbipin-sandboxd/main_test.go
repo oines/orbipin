@@ -91,10 +91,18 @@ func startWithGroups(t *testing.T, mode string, startup, execution time.Duration
 	f := &fixture{addr: l.Addr(), cancel: cancel, done: make(chan struct{})}
 	var mu sync.Mutex
 	s := supervisor{
+		state:    dir,
 		newGroup: groups,
-		command: func(ctx context.Context) *exec.Cmd {
+		command: func(ctx context.Context, root string) *exec.Cmd {
 			mu.Lock()
 			defer mu.Unlock()
+			if groups != nil {
+				// Mimic the runsc files left behind after a forced exit.
+				err := os.WriteFile(filepath.Join(root, "container.state"), nil, 0600)
+				if err != nil {
+					t.Error(err)
+				}
+			}
 			cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestWorkerFixture$")
 			cmd.Env = []string{"GORACE=atexit_sleep_ms=0", "ORBIPIN_TEST_MODE=" + mode,
 				fmt.Sprintf("ORBIPIN_TEST_GUEST=%d", len(f.cmds)+1)}
@@ -110,6 +118,11 @@ func startWithGroups(t *testing.T, mode string, startup, execution time.Duration
 	t.Cleanup(func() {
 		cancel()
 		f.wait(t)
+		if groups != nil && errors.Is(f.err, context.Canceled) {
+			if remaining, err := os.ReadDir(dir); err != nil || len(remaining) != 0 {
+				t.Errorf("worker state leaked after successful cleanup: %v, %v", remaining, err)
+			}
+		}
 		for _, cmd := range f.cmds {
 			if cmd.Process != nil && cmd.ProcessState == nil {
 				t.Error("child was not reaped")
