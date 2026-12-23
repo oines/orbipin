@@ -32,11 +32,7 @@ extension View {
 
     func managementSheet() -> some View {
         self.tint(AppStyle.brand)
-            #if os(macOS)
-            .frame(width: 420, height: 490)
-            #else
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
-            #endif
     }
 }

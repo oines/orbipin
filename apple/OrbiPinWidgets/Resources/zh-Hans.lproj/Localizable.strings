@@ -13,3 +13,5 @@
 "widget.state.paused" = "已暂停";
 "widget.state.hidden" = "已关闭小组件展示";
 "action.retry" = "发送失败，请检查连接后重试。";
+"widget.action.changed" = "小组件已变更，请打开 OrbiPin 刷新。";
+"widget.action.failed" = "小组件未能完成操作，请打开 OrbiPin 查看。";

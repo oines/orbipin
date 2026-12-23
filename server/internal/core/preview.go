@@ -19,9 +19,8 @@ import (
 // Preview is a single invocation with no database, credentials or delivery.
 // The real host keeps changes in its normal staging area. Never commit them.
 type Preview struct {
-	Widgets []WidgetInput `json:"widgets"`
-	Now     string        `json:"now"`
-	Event   struct {
+	Now   string `json:"now"`
+	Event struct {
 		Type    string         `json:"type"`
 		Payload map[string]any `json:"payload"`
 	} `json:"event"`
@@ -58,7 +57,7 @@ func (p *Preview) RoundTrip(req *http.Request) (*http.Response, error) {
 
 // Empty storage supplies no prior surfaces or secret material. State is
 // preloaded through StateSet so keys and values use production validation.
-type emptyPreview struct{ widgets map[string]*model.Surface }
+type emptyPreview struct{}
 
 func (emptyPreview) StateGet(string, string) ([]byte, bool, error) { return nil, false, nil }
 func (emptyPreview) StateList(string, string) (map[string]json.RawMessage, error) {
@@ -71,12 +70,7 @@ func (emptyPreview) BeginExternalWrite(model.Job, string) error { return nil }
 func (emptyPreview) GetSurfaceForWriter(string, string) (*model.Surface, error) {
 	return nil, store.ErrSurfaceNotFound
 }
-func (p emptyPreview) FindSurface(owner *string, key string) (*model.Surface, error) {
-	if owner != nil {
-		return nil, nil
-	}
-	return p.widgets[key], nil
-}
+func (emptyPreview) FindSurface(*string, string) (*model.Surface, error)      { return nil, nil }
 func (emptyPreview) ActiveSurfacesForProgram(string) ([]model.Surface, error) { return nil, nil }
 
 func (p *Preview) Run(ctx context.Context, program model.ProgramInput, now int64, logs io.Writer) ([]model.Surface, error) {
@@ -169,26 +163,7 @@ func (p *Preview) Run(ctx context.Context, program model.ProgramInput, now int64
 	if err != nil {
 		return nil, err
 	}
-	// The fixture explicitly opts each widget into writes from this preview
-	// automation. Its JS cannot read the widget source, credentials or state.
-	storage := emptyPreview{widgets: make(map[string]*model.Surface)}
-	if len(p.Widgets) > store.MaxSurfaces {
-		return nil, store.ErrSurfaceLimit
-	}
-	for i, in := range p.Widgets {
-		if err := ValidateWidgetInput(&in); err != nil {
-			return nil, fmt.Errorf("widgets[%d]: %w", i, err)
-		}
-		if _, duplicate := storage.widgets[in.Key]; duplicate {
-			return nil, fmt.Errorf("widgets[%d]: duplicate key", i)
-		}
-		if in.AutomationID == "" {
-			in.AutomationID = job.ProgramID
-		}
-		stamp := model.FormatMs(now)
-		storage.widgets[in.Key] = &model.Surface{ID: "preview_widget_" + in.Key, Key: &in.Key, Title: in.Title, Status: "active", Version: 1,
-			CreatedAt: stamp, UpdatedAt: stamp, Presentations: []string{"widget"}, View: in.Fallback, LocalWidget: &in.LocalWidgetDefinition}
-	}
+	storage := emptyPreview{}
 	host := &programHost{
 		job: job, program: store.ExecutionProgram{Source: *program.Source, Permissions: permissions, VersionID: "preview"},
 		data: storage, changes: make(store.StateChanges),

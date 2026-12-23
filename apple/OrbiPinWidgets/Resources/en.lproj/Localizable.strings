@@ -13,3 +13,5 @@
 "widget.state.paused" = "Paused";
 "widget.state.hidden" = "Widget display is off";
 "action.retry" = "Couldn’t send. Check your connection and try again.";
+"widget.action.changed" = "This widget has changed. Open OrbiPin to refresh it.";
+"widget.action.failed" = "The widget couldn’t complete this action. Open OrbiPin to check it.";

@@ -1,32 +1,20 @@
-# Widgets and published displays
+# Surface API
 
-Use [View v2 JSON](ui.md) for new displays. The API calls each published display a surface. A widget can stand alone or be one of several outputs of an [automation](automations.md).
+A surface is a published display. Use one stable key (up to 80 UTF-8 bytes) for each output. A card can group several surfaces.
 
-## Publish a standalone widget
+## Create
 
-Send the [example body](../examples/next-class-v2.json) adapted to the user's data to `POST /surfaces`. Include `title` and `view` with `view.version: 2`. Give it a stable `key` of up to 80 bytes. Reusing the same standalone key updates the display. Use `view.variants` for sizes. Optional fields include `cardKey`, `cardTitle`, `cardSymbol`, `presentations` (defaults to `["widget"]`) and a future RFC 3339 `expiresAt`.
+- Static widget. Send [a complete example](../examples/next-class-v2.json) adapted to the user to `POST /surfaces` with `key`, `title` and `view`. Reusing the standalone key updates that static display. Optional metadata includes `cardTitle`, `cardSymbol`, `cardKey`, `presentations` and a future RFC 3339 `expiresAt`. Set a grouping key at creation and keep it stable.
+- Offline widget. Send `key`, `title`, [`script`](local.md) and optional configuration `data` to `POST /surfaces`. Presentation is `widget`. The service generates a read-only initial `view`. The device renders the interactive document and owns progress. A key collision returns `409 duplicate_key`.
+- Cloud widget. Create an [automation](automations.md) and publish from its `run(ctx)`. Each automation owns its keys. Use one matching action trigger for each button that runs server logic.
 
-A URL tap opens its target on the device. A standalone action only records an event. For a scheduled feed or a button that runs server logic, publish the widget from the automation with `orbipin.surface.publish` and give its buttons matching action triggers. The automation has its own key namespace. Publishing a second standalone copy would create a duplicate.
+URL taps open their destination. A static display records action events. Local controls run the device script. Cloud controls go to their owning program.
 
-## Edit the right object
+## Edit
 
-Use `GET /surfaces?status=active`, optionally filtered by `cardId` or `programId`. Match the intended presentation when a card groups several surfaces. Read `GET /surfaces/{id}` using the surface ID, which can differ from the card ID. Its top-level `version` is a revision counter. The layout version is `view.version`.
+Read `GET /surfaces?status=active`, optionally filtered by `cardId` or `programId`. Match the right presentation and fetch `GET /surfaces/{id}` using the surface ID. Keep `cardId`, `key` and `cardKey` distinct.
 
-- With `localWidget`, follow the [experimental local widget API](widgets.md) to edit the existing script. The v2 view is a fallback. A missing `programId` alone does not identify a standalone v2 widget.
-- With `programId`, read and update the owning automation so the next run keeps the change. Preserve its other outputs and keys.
-- Otherwise use `PUT /surfaces/{id}` with changed fields. Send the complete `view` when changing layout or bound data. To end the display use `POST /surfaces/{id}/end` with an optional final `view`.
+1. With `programId`, read and update the owning `/programs/{programId}`. Preserve its other outputs.
+2. Otherwise use `PUT /surfaces/{id}` with the changed fields and `expectedVersion` from the top-level revision. Send the complete `view` for a static layout edit. For a script, submit changed `script` or `data` fields only. Omitted configuration is preserved. For a requested switch from static to local, use the same ID and key and supply a script. To return to static, explicitly send `"script":""` and a complete `view`.
 
-## Events
-
-- `GET /events?limit=50&type=&programId=&surfaceId=` to verify runs, deliveries and failures.
-
-Event types: `program.run`, `program.failed`, `job.skipped`, `program.log`, `surface.published`, `surface.updated`, `surface.ended`, `surface.expired`, `action.received`, `delivery`, `device.signed_in`, `device.token_updated`, `live_activity.started`, `live_activity.ended`.
-
-
-## Error responses
-
-```json
-{"error": {"code": "invalid_view", "message": "text.text is required"}}
-```
-
-Common codes: `invalid_view`, `view_too_large_for_live_activity`, `surface_ended`, `surface_not_active`, `program_not_found`, `name_taken`, `unauthorized`, `forbidden`.
+On a version conflict, read again and merge the intended change. To end a display use `POST /surfaces/{id}/end`. Check `GET /events?limit=50&programId={id}` for runs, deliveries and failures. Responses to errors include `error.code` and `error.message`.

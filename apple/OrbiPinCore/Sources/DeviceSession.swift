@@ -31,7 +31,7 @@ public final class DeviceSession: ObservableObject {
     private var terminating = false
 
     private var generation = UUID()
-    private var refreshInFlight = false
+    private var refreshTask: Task<Void, Never>?
     private var needsRefresh = false
     private var state: SurfaceState
     private let snapshotLoader: (OrbiPinClient) async throws -> ActiveSurface
@@ -159,12 +159,22 @@ public final class DeviceSession: ObservableObject {
 
     public func refresh() async {
         guard isSignedIn, let client = makeClient() else { return }
-        if refreshInFlight {
+        // A caller that joined an older pull still needs to see the result
+        // of a request started after its change, even when the socket is late.
+        if let refreshTask {
             needsRefresh = true
+            await refreshTask.value
             return
         }
         let session = generation
-        refreshInFlight = true
+        let task = Task { await pull(client: client, session: session) }
+        refreshTask = task
+        await task.value
+    }
+
+    private func pull(client: OrbiPinClient, session: UUID) async {
+        guard generation == session else { return }
+        defer { if generation == session { refreshTask = nil } }
         repeat {
             needsRefresh = false
             state.beginRefresh()
@@ -183,14 +193,19 @@ public final class DeviceSession: ObservableObject {
                 guard generation == session else { return }
                 state.cancelRefresh()
                 if case OrbiPinError.server(status: 401, code: _, message: _) = error {
-                    refreshInFlight = false
                     revoke()
                     return
                 }
                 syncFailed = true
             }
         } while needsRefresh
-        refreshInFlight = false
+    }
+
+    /// A successful create already returned the authoritative surface. Merge
+    /// it through the same ordering rules as a socket update.
+    public func acceptInstalledSurface(_ surface: Surface) {
+        guard isSignedIn, surface.isActive, surface.script != nil, surface.programId == nil else { return }
+        if state.apply(surface) { publishState() }
     }
 
     @discardableResult
@@ -234,7 +249,8 @@ public final class DeviceSession: ObservableObject {
 
     public func disconnect() {
         generation = UUID()
-        refreshInFlight = false
+        refreshTask?.cancel()
+        refreshTask = nil
         needsRefresh = false
         hasPublished = false
         socket.stop()

@@ -185,11 +185,12 @@ final class ManagementClientTests: XCTestCase {
             surface.cardId = surface.id
             let payload = String(decoding:try JSONEncoder().encode(example),as:UTF8.self)
             let response = String(decoding:try JSONEncoder().encode(surface),as:UTF8.self)
-            let api = try client([Exchange("POST","widgets",body:payload,status:201,response:response)])
+            let api = try client([Exchange("POST","surfaces",body:payload,status:201,response:response)])
             let installed = try await api.installStarter(example)
             XCTAssertEqual(installed.id,"srf_local")
             XCTAssertNil(installed.programId)
-            XCTAssertNil(installed.localWidget?.automationId)
+            XCTAssertEqual(installed.script, example.card.primary.script)
+            XCTAssertNotNil(installed.script)
         }
     }
 

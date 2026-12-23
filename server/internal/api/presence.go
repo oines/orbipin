@@ -13,10 +13,10 @@ type wsRoom struct {
 	bus      *bus.Bus
 	sessions map[*websocket.Conn]*authInfo
 	online   map[string]int
+	waiters  map[chan struct{}]struct{}
 }
 
-// presenceHub tracks live WebSockets and online device counts only for
-// workspaces with active connections. Idle workspaces hold zero memory.
+// Idle workspaces keep no socket, online device or request waiter state.
 type presenceHub struct {
 	mu    sync.RWMutex
 	rooms map[string]*wsRoom
@@ -40,7 +40,7 @@ func (h *presenceHub) ensureRoomLocked(ws string) *wsRoom {
 }
 
 func (h *presenceHub) cleanupRoomLocked(ws string, room *wsRoom) {
-	if len(room.sessions) == 0 && len(room.online) == 0 {
+	if len(room.sessions) == 0 && len(room.online) == 0 && len(room.waiters) == 0 {
 		delete(h.rooms, ws)
 	}
 }
@@ -57,10 +57,39 @@ func (h *presenceHub) Publish(ws string, msg map[string]any) {
 	var b *bus.Bus
 	if room != nil {
 		b = room.bus
+		if msg["type"] == "requests.changed" {
+			for ch := range room.waiters {
+				select {
+				case ch <- struct{}{}:
+				default:
+				}
+			}
+		}
 	}
 	h.mu.RUnlock()
 	if b != nil {
 		b.Publish(msg)
+	}
+}
+
+// Coalesce changes while a reader refreshes its own authorized request.
+// No request IDs or payloads are shared with other callers.
+func (h *presenceHub) watchRequests(ws string) (<-chan struct{}, func()) {
+	ch := make(chan struct{}, 1)
+	h.mu.Lock()
+	room := h.ensureRoomLocked(ws)
+	if room.waiters == nil {
+		room.waiters = make(map[chan struct{}]struct{})
+	}
+	room.waiters[ch] = struct{}{}
+	h.mu.Unlock()
+	return ch, func() {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		if h.rooms[ws] == room {
+			delete(room.waiters, ch)
+			h.cleanupRoomLocked(ws, room)
+		}
 	}
 }
 
@@ -170,6 +199,9 @@ func (h *presenceHub) CloseWorkspace(ws string) {
 		for c := range room.sessions {
 			closeList = append(closeList, c)
 		}
+		for ch := range room.waiters {
+			close(ch)
+		}
 	}
 	h.mu.Unlock()
 	for _, c := range closeList {
@@ -186,7 +218,7 @@ type workspacePresence struct {
 	ws  string
 }
 
-func (p workspacePresence) Publish(msg map[string]any)       { p.hub.Publish(p.ws, msg) }
-func (p workspacePresence) DeviceConnected(deviceID string)  { p.hub.DeviceConnected(p.ws, deviceID) }
-func (p workspacePresence) DeviceDisconnected(id string)     { p.hub.DeviceDisconnected(p.ws, id) }
-func (p workspacePresence) IsDeviceOnline(id string) bool    { return p.hub.IsDeviceOnline(p.ws, id) }
+func (p workspacePresence) Publish(msg map[string]any)      { p.hub.Publish(p.ws, msg) }
+func (p workspacePresence) DeviceConnected(deviceID string) { p.hub.DeviceConnected(p.ws, deviceID) }
+func (p workspacePresence) DeviceDisconnected(id string)    { p.hub.DeviceDisconnected(p.ws, id) }
+func (p workspacePresence) IsDeviceOnline(id string) bool   { return p.hub.IsDeviceOnline(p.ws, id) }

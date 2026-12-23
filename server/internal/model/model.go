@@ -1,6 +1,7 @@
 package model
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -204,19 +205,12 @@ type CardPatch struct {
 	Locations *[]string `json:"locations"`
 }
 
-// LocalWidgetDefinition is authored by the account's Agent. Device-local state
-// never appears on the wire. View remains a v2 fallback for installed clients.
-type LocalWidgetDefinition struct {
-	Source       string          `json:"source"`
-	Data         json.RawMessage `json:"data"`
-	Hosts        []string        `json:"hosts"`
-	Operations   []string        `json:"operations"`
-	Detail       bool            `json:"detail"`
-	AutomationID string          `json:"automationId,omitempty"`
-}
-
+// Script surfaces carry a read-only v2 snapshot alongside the source and
+// public input. Device-local state is never part of the wire representation.
 type Surface struct {
-	LocalWidget *LocalWidgetDefinition `json:"localWidget,omitempty"`
+	Script       string          `json:"script,omitempty"`
+	Data         json.RawMessage `json:"data,omitempty"`
+	LegacyWidget bool            `json:"-"`
 	CardMetadata
 	Cycle         int             `json:"cycle"`
 	ID            string          `json:"id"`
@@ -234,14 +228,44 @@ type Surface struct {
 }
 
 type SurfaceInput struct {
-	CardKey       *string         `json:"cardKey"`
-	CardTitle     *string         `json:"cardTitle"`
-	CardSymbol    *string         `json:"cardSymbol"`
-	Key           *string         `json:"key"`
-	Title         *string         `json:"title"`
-	Presentations []string        `json:"presentations"`
-	View          json.RawMessage `json:"view"`
-	ExpiresAt     *string         `json:"expiresAt"`
+	Script          *string         `json:"script,omitempty"`
+	Data            json.RawMessage `json:"data,omitempty"`
+	ExpectedVersion *int            `json:"expectedVersion,omitempty"`
+	CardKey         *string         `json:"cardKey"`
+	CardTitle       *string         `json:"cardTitle"`
+	CardSymbol      *string         `json:"cardSymbol"`
+	Key             *string         `json:"key"`
+	Title           *string         `json:"title"`
+	Presentations   []string        `json:"presentations"`
+	View            json.RawMessage `json:"view,omitempty"`
+	ExpiresAt       *string         `json:"expiresAt"`
+}
+
+// Keep the original v2 editor tolerant of extra display metadata. A script
+// definition has a closed set of fields, so submitting a permission, local
+// state or automation binding can never appear to succeed.
+func (in *SurfaceInput) UnmarshalJSON(raw []byte) error {
+	var fields struct {
+		Script, Data, LocalWidget, AutomationID, WidgetData json.RawMessage
+	}
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return err
+	}
+	if fields.LocalWidget != nil || fields.AutomationID != nil || fields.WidgetData != nil {
+		return fmt.Errorf("unsupported surface field")
+	}
+	type input SurfaceInput
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	if fields.Script != nil || fields.Data != nil {
+		dec.DisallowUnknownFields()
+	}
+	if err := dec.Decode((*input)(in)); err != nil {
+		return err
+	}
+	if fields.Script != nil && in.Script == nil {
+		return fmt.Errorf("script must be a string")
+	}
+	return nil
 }
 
 // Events --------------------------------------------------------------------
@@ -333,17 +357,18 @@ type LiveActivityRecord struct {
 }
 
 type Job struct {
-	ID             string
-	ProgramID      string
-	TriggerID      *string
-	Kind           string
-	Payload        json.RawMessage
-	IdempotencyKey string
-	RunAtMs        int64
-	ExpiresAtMs    *int64
-	Status         string
-	Attempts       int
-	MaxAttempts    int
-	LeaseUntilMs   *int64
-	LastError      string
+	ID              string
+	ActionVersionID string
+	ProgramID       string
+	TriggerID       *string
+	Kind            string
+	Payload         json.RawMessage
+	IdempotencyKey  string
+	RunAtMs         int64
+	ExpiresAtMs     *int64
+	Status          string
+	Attempts        int
+	MaxAttempts     int
+	LeaseUntilMs    *int64
+	LastError       string
 }

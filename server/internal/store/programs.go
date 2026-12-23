@@ -268,7 +268,7 @@ func scanProgram(row rowScanner) (model.ProgramSummary, error) {
 }
 
 func (s *Store) ListPrograms() ([]model.ProgramSummary, error) {
-	tx, err := s.db.Begin()
+	tx, err := s.db.begin(false)
 	if err != nil {
 		return nil, err
 	}
@@ -296,14 +296,17 @@ func (s *Store) ListPrograms() ([]model.ProgramSummary, error) {
 		return nil, err
 	}
 	for _, trigger := range triggers {
-		i := positions[trigger.ProgramID]
+		i, ok := positions[trigger.ProgramID]
+		if !ok {
+			return nil, ErrProgramNotFound
+		}
 		programs[i].Triggers = append(programs[i].Triggers, trigger)
 	}
 	return programs, nil
 }
 
 func (s *Store) GetProgramDetail(id string) (*model.ProgramDetail, error) {
-	tx, err := s.db.Begin()
+	tx, err := s.db.begin(false)
 	if err != nil {
 		return nil, err
 	}

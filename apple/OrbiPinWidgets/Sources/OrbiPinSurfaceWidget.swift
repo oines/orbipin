@@ -1,4 +1,5 @@
 import AppIntents
+import Foundation
 import OrbiPinCore
 import OrbiPinUI
 import SwiftUI
@@ -75,7 +76,7 @@ struct OrbiPinWidgetEntryView: View {
         switch entry.status {
         case .surface:
             if let surface = entry.surface {
-                surfaceView(surface).privacySensitive(surface.localWidget != nil)
+                surfaceView(surface).privacySensitive(surface.script != nil)
             } else {
                 messageView("widget.state.ended")
             }
@@ -115,13 +116,14 @@ struct OrbiPinWidgetEntryView: View {
         #endif
     }
 
+    @ViewBuilder
     private func standardSurfaceView(_ surface: Surface, alignment: Alignment) -> some View {
-        OrbiPinFittingView(
+        let content = OrbiPinFittingView(
             document: surface.view,
             variant: family.orbiVariant,
             title: surface.cardTitle ?? surface.title,
             surfaceId: surface.id,
-            interaction: WidgetInteraction.make(surface: surface, variant: family.orbiVariant),
+            interaction: WidgetInteraction.make(surface: surface),
             context: .widget
         )
         .frame(
@@ -129,8 +131,15 @@ struct OrbiPinWidgetEntryView: View {
             maxHeight: .infinity,
             alignment: alignment
         )
-        .orbiCardAction(surface.view, variant: family.orbiVariant, title: surface.cardTitle ?? surface.title) { id, params in
-            OrbiPinActionIntent(surfaceId: surface.id, actionId: id, params: params)
+        let title = surface.cardTitle ?? surface.title
+        if surface.script != nil {
+            content.orbiCardAction(surface.view, variant: family.orbiVariant, title: title) { id, params in
+                WidgetExtensionActionIntent(surface, id: id, params: params)
+            }
+        } else {
+            content.orbiCardAction(surface.view, variant: family.orbiVariant, title: title) { id, params in
+                OrbiPinActionIntent(surfaceId: surface.id, actionId: id, params: params)
+            }
         }
     }
 
@@ -188,10 +197,20 @@ extension WidgetFamily {
     }
 }
 
-#if os(iOS)
-/// Compiled only into the widget extension. Ordinary local taps can commit
-/// state to the App Group without launching the host app.
-struct WidgetExtensionActionIntent: AppIntent, LocalWidgetAction {
+private enum LocalActionFailure: LocalizedError {
+    case changed, failed
+
+    var errorDescription: String? {
+        switch self {
+        case .changed: return String(localized: "widget.action.changed")
+        case .failed: return String(localized: "widget.action.failed")
+        }
+    }
+}
+
+/// Only compiled into the widget extension. A local tap never needs a host
+/// app, network connection, or per-family execution of the script.
+struct WidgetExtensionActionIntent: AppIntent {
     static let title: LocalizedStringResource = "intent.action.title"
     static let isDiscoverable = false
     static let openAppWhenRun = false
@@ -200,73 +219,53 @@ struct WidgetExtensionActionIntent: AppIntent, LocalWidgetAction {
     @Parameter(title: "Widget") var identifier: String
     @Parameter(title: "Action") var name: String
     @Parameter(title: "Parameters") var payload: String
-    @Parameter(title: "Family") var family: String
     @Parameter(title: "Version") var revision: Int
 
     init() {}
 
+    init(_ surface: Surface, id: String, params: [String: String]?) {
+        identifier = surface.id
+        revision = surface.version
+        name = id
+        payload = ActionPayload.encode(params)
+    }
+
     func perform() async throws -> some IntentResult {
-        try await runWidgetAction(requireExtensionSupport: true)
+        guard let surface = SharedStore.shared.activeSurfaces().first(where: { $0.id == identifier }),
+              surface.version == revision, surface.supportsWidget, surface.script != nil
+        else { throw LocalActionFailure.changed }
+        do {
+            try WidgetRuntime.perform(surface, action: name, params: ActionPayload.decode(payload) ?? [:],
+                                      fromWidget: true)
+        } catch WidgetFailure.changed {
+            throw LocalActionFailure.changed
+        } catch {
+            throw LocalActionFailure.failed
+        }
         return .result()
     }
 }
-#endif
 
 enum WidgetInteraction {
-    static func make(surface: Surface, variant: ViewVariant) -> OrbiPinInteraction {
-        if surface.localWidget != nil {
-            let needsConsent = WidgetRuntime.needsConsent(surface)
-            func intent(_ action: String, params: [String: String]?) -> any AppIntent {
-                #if os(iOS)
-                if WidgetRuntime.canRunInWidgetExtension(surface, action: action) {
-                    return WidgetExtensionActionIntent(surface, id: action, params: params, variant: variant)
-                }
-                #endif
-                return LocalWidgetIntent(surface, id: action, params: params, variant: variant)
-            }
-            func control(_ node: ButtonNode, _ label: AnyView) -> AnyView {
-                if needsConsent, let url = WidgetLinks.surfaceURL(surfaceId: surface.id) {
-                    return AnyView(Link(destination:url) { label })
-                }
-                return AnyView(Button(intent: intent(node.actionId, params: node.params)) { label }
-                    .orbiButtonStyle(node.resolvedStyle))
-            }
-            return OrbiPinInteraction(custom: control, button: { node, _ in
-                control(node, AnyView(OrbiPinButtonLabel(node:node)))
-            }, toggle: { node, _ in
-                if needsConsent, let url = WidgetLinks.surfaceURL(surfaceId:surface.id) {
-                    return AnyView(Link(destination:url) { OrbiPinToggleLabel(node:node) })
-                }
-                return AnyView(Toggle(isOn: node.isOn, intent: intent(node.actionId, params: node.params)) {
-                    OrbiPinToggleLabel(node:node)
-                }.toggleStyle(.switch))
-            })
+    static func make(surface: Surface) -> OrbiPinInteraction {
+        func intent(_ id: String, params: [String: String]?) -> any AppIntent {
+            if surface.script != nil { return WidgetExtensionActionIntent(surface, id: id, params: params) }
+            return OrbiPinActionIntent(surfaceId: surface.id, actionId: id, params: params)
         }
         return OrbiPinInteraction(
-            button: { node, surfaceId in
+            button: { node, _ in
                 AnyView(
-                    Button(
-                        intent: OrbiPinActionIntent(
-                            surfaceId: surfaceId,
-                            actionId: node.actionId,
-                            params: node.params
-                        )
-                    ) {
+                    Button(intent: intent(node.actionId, params: node.params)) {
                         OrbiPinButtonLabel(node: node)
                     }
                     .orbiButtonStyle(node.resolvedStyle)
                 )
             },
-            toggle: { node, surfaceId in
-                AnyView(
-                    Toggle(
-                        isOn: node.isOn,
-                        intent: OrbiPinActionIntent(
-                            surfaceId: surfaceId,
-                            actionId: node.actionId,
-                            params: node.params
-                        )
-                    ) {
+            toggle: { node, _ in
+                var params = node.params ?? [:]
+                if surface.script != nil { params["value"] = String(!node.isOn) }
+                return AnyView(
+                    Toggle(isOn: node.isOn, intent: intent(node.actionId, params: params)) {
                         OrbiPinToggleLabel(node: node)
                     }
                     .toggleStyle(.switch)

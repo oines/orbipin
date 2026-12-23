@@ -1,6 +1,6 @@
 # Automations
 
-An automation is called a program in the API. It can run without any widget, send notifications, or publish multiple [View v2](ui.md) displays through the [cloud runtime](runtime.md). For a standalone display without server logic, use [`POST /surfaces`](api.md).
+An automation is called a program in the API. It can run without any widget, send notifications, or publish multiple [View v2](ui.md) displays through the [cloud runtime](runtime.md). For a static or offline widget, use [`POST /surfaces`](api.md).
 
 For local drafts, go straight to Local preview. For existing workspace programs, start with `GET /programs`. For automation output, find its `cardId` in `GET /surfaces` and follow `programId`. Edit that program so changes survive its next run.
 
@@ -13,7 +13,7 @@ Use one program for work the user wants to manage together. Before publishing a 
 
 ### Local preview
 
-Reuse a verified local `orbipin-preview` when available. To install it, choose the Agent host's OS and CPU. `GET /tools/preview` lists `platforms` for `linux`, `darwin` and `windows` on `amd64` or `arm64`. Download `GET /tools/preview/{platform}` (e.g. `linux-amd64`), verify `bytes` and `sha256`, then cache the executable by digest. Windows uses `orbipin-preview.exe`.
+Use the [offline checker](preview.md) with a manifest and synthetic data. Preview uses mock credentials. A matching event fixture simulates the handler, so verify the trigger declaration separately.
 
 ```sh
 orbipin-preview --manifest manifest.json --fixture fixture.json --out draft program.js

@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -74,6 +75,7 @@ type surfaceReader interface {
 }
 
 type surfaceBatch struct {
+	render  func(string, json.RawMessage, int64) (json.RawMessage, error)
 	data    surfaceReader
 	owner   string
 	now     func() int64
@@ -89,9 +91,6 @@ func (b *surfaceBatch) Changes() []store.SurfaceChange { return b.changes }
 func (b *surfaceBatch) Get(id string) (*model.Surface, error) {
 	if i, ok := b.staged[id]; ok {
 		sf := b.changes[i].Surface
-		if b.owner != "" && sf.LocalWidget != nil {
-			return nil, store.ErrSurfaceNotFound
-		}
 		return &sf, nil
 	}
 	sf, err := b.data.GetSurfaceForWriter(id, b.owner)
@@ -116,7 +115,7 @@ func (b *surfaceBatch) List() ([]model.Surface, error) {
 		}
 	}
 	for _, c := range b.changes {
-		if c.Surface.Status == "active" && c.Surface.LocalWidget == nil {
+		if c.Surface.Status == "active" {
 			out = append(out, c.Surface)
 		}
 	}
@@ -137,8 +136,8 @@ func (b *surfaceBatch) stage(sf model.Surface) (*model.Surface, error) {
 }
 
 func (b *surfaceBatch) Publish(in model.SurfaceInput) (*model.Surface, error) {
-	if in.Title == nil || len(in.View) == 0 {
-		return nil, apperr.BadRequest("invalid_surface", "title and view are required")
+	if in.Title == nil || (len(in.View) == 0 && in.Script == nil) {
+		return nil, apperr.BadRequest("invalid_surface", "title and either view or script are required")
 	}
 	var pid *string
 	if b.owner != "" {
@@ -153,7 +152,7 @@ func (b *surfaceBatch) Publish(in model.SurfaceInput) (*model.Surface, error) {
 		}
 		key = &k
 		for _, c := range b.changes {
-			if c.Surface.LocalWidget == nil && c.Surface.Key != nil && *c.Surface.Key == k {
+			if c.Surface.Key != nil && *c.Surface.Key == k {
 				sf := c.Surface
 				existing = &sf
 				break
@@ -166,6 +165,11 @@ func (b *surfaceBatch) Publish(in model.SurfaceInput) (*model.Surface, error) {
 			}
 			existing = sf
 		}
+	}
+	// Reinstalling a starter must never replace an edited script or an
+	// existing static surface. Plain v2 publishes retain their key upsert.
+	if existing != nil && (in.Script != nil || existing.Script != "" || existing.LegacyWidget) {
+		return nil, apperr.Conflict("duplicate_key", "key already in use; edit the existing surface by ID")
 	}
 	if existing == nil {
 		existing = &model.Surface{ID: store.NewID("srf"), ProgramID: pid, Key: key, CreatedAt: model.FormatMs(b.now())}
@@ -189,8 +193,14 @@ func (b *surfaceBatch) write(sf model.Surface, in model.SurfaceInput, publish bo
 		return &sf, nil
 	}
 	now := b.now()
-	if sf.LocalWidget != nil {
-		return nil, apperr.Conflict("local_widget", "edit this widget through /widgets")
+	if sf.LegacyWidget {
+		return nil, apperr.Conflict("legacy_widget", "this retired widget is read-only")
+	}
+	if in.ExpectedVersion != nil && *in.ExpectedVersion != sf.Version {
+		return nil, apperr.Conflict("surface_changed", "refresh the surface before editing")
+	}
+	if !publish && in.Key != nil && (sf.Key == nil || strings.TrimSpace(*in.Key) != *sf.Key) {
+		return nil, apperr.Conflict("invalid_key", "key cannot change for an existing surface")
 	}
 	if in.Title != nil {
 		sf.Title = strings.TrimSpace(*in.Title)
@@ -212,7 +222,7 @@ func (b *surfaceBatch) write(sf model.Surface, in model.SurfaceInput, publish bo
 		if key == "" || len(key) > 80 {
 			return nil, apperr.BadRequest("invalid_card", "cardKey must be 1..80 bytes")
 		}
-		if sf.CardKey != "" && key != sf.CardKey {
+		if sf.Version > 0 && key != sf.CardKey {
 			return nil, apperr.Conflict("card_conflict", "cardKey cannot change for an existing surface")
 		}
 		sf.CardKey = key
@@ -239,9 +249,6 @@ func (b *surfaceBatch) write(sf model.Surface, in model.SurfaceInput, publish bo
 	}
 	sf.Status = "active"
 	sf.EndedAt = ""
-	if len(in.View) > 0 {
-		sf.View = in.View
-	}
 	if publish || in.ExpiresAt != nil {
 		expires, err := parseExpiresAt(in.ExpiresAt, now)
 		if err != nil {
@@ -251,6 +258,9 @@ func (b *surfaceBatch) write(sf model.Surface, in model.SurfaceInput, publish bo
 		if expires != nil {
 			sf.ExpiresAt = model.FormatMs(*expires)
 		}
+	}
+	if err := b.setContent(&sf, in, now); err != nil {
+		return nil, err
 	}
 	sf.Version++
 	sf.UpdatedAt = model.FormatMs(now)
@@ -262,8 +272,11 @@ func (b *surfaceBatch) End(id string, view json.RawMessage) (*model.Surface, err
 	if err != nil {
 		return nil, err
 	}
-	if sf.LocalWidget != nil {
-		return nil, apperr.Conflict("local_widget", "remove this widget through /widgets")
+	if sf.LegacyWidget {
+		return nil, apperr.Conflict("legacy_widget", "this retired widget is read-only")
+	}
+	if sf.Script != "" && len(view) != 0 {
+		return nil, apperr.BadRequest("invalid_surface", "script surfaces cannot supply a final view")
 	}
 	if sf.Status == "ended" || sf.Removed {
 		return sf, nil
@@ -299,17 +312,27 @@ func (s *Service) finishSurface(b *surfaceBatch, sf *model.Surface, err error) (
 }
 
 func (s *Service) PublishSurface(pid *string, in model.SurfaceInput) (*model.Surface, error) {
+	return s.PublishSurfaceContext(context.Background(), pid, in)
+}
+
+func (s *Service) PublishSurfaceContext(ctx context.Context, pid *string, in model.SurfaceInput) (*model.Surface, error) {
 	owner := ""
 	if pid != nil {
 		owner = *pid
 	}
 	b := s.newSurfaceBatch(owner)
+	b.render = s.scriptRenderer(ctx)
 	sf, err := b.Publish(in)
 	return s.finishSurface(b, sf, err)
 }
 
 func (s *Service) UpdateSurface(id string, in model.SurfaceInput) (*model.Surface, error) {
+	return s.UpdateSurfaceContext(context.Background(), id, in)
+}
+
+func (s *Service) UpdateSurfaceContext(ctx context.Context, id string, in model.SurfaceInput) (*model.Surface, error) {
 	b := s.newSurfaceBatch("")
+	b.render = s.scriptRenderer(ctx)
 	sf, err := b.Update(id, in)
 	return s.finishSurface(b, sf, err)
 }

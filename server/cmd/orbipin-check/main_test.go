@@ -157,7 +157,7 @@ func TestSkillOfflinePreview(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, _, standalone := runOK(t, string(widget), "-")
-	if len(standalone) != 1 || standalone[0].LocalWidget != nil {
+	if len(standalone) != 1 || standalone[0].Script != "" {
 		t.Fatal("expected a standalone View v2 example")
 	}
 	var input map[string]any

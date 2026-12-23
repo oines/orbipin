@@ -92,3 +92,20 @@ func TestProgramMetadataValidation(t *testing.T) {
 		t.Fatal("invalid metadata changed the program")
 	}
 }
+
+func TestProgramPatchRejectsMixedOrUnsupportedFields(t *testing.T) {
+	e := newTestEnv(t)
+	token := e.newAgentToken("agent")
+	p := e.mustStatus(201, "POST", "/api/v1/programs", token, map[string]string{"name": "first", "source": counterSource})
+	path := "/api/v1/programs/" + p["id"].(string)
+	for _, bad := range []string{`{"enabled":false,"source":"wrong"}`, `{"enabled":false,"permissions":{}}`, `{"name":"other","triggers":[]}`, `{"name":"other","displayName":null}`, `{"name":"other","enabled":null}`, `{"enabled":"true"}`, `{"enabled":false,"other":1}`, `{}`} {
+		if code := errCode(e.mustStatus(400, "PATCH", path, token, bad)); code != "invalid_patch" {
+			t.Fatalf("patch %s returned %s", bad, code)
+		}
+	}
+	valid := e.mustStatus(200, "PATCH", path, token, map[string]any{"enabled": false, "name": "other", "expectedUpdatedAt": p["updatedAt"]})
+	if valid["name"] != "other" || valid["enabled"] != false {
+		t.Fatal(valid)
+	}
+	e.mustStatus(409, "PATCH", path, token, map[string]any{"enabled": true, "expectedUpdatedAt": p["updatedAt"]})
+}

@@ -23,15 +23,15 @@ struct AutomationDetail: View {
         AutomationPage(request: request, refresh: refresh) { snapshot in
             let program = snapshot.program
             let outputs = program.cards(in: session.cards)
-            let linked = session.cards.filter {
-                $0.primary.programId == nil && $0.primary.localWidget?.automationId == program.id
-            }
             let historical = snapshot.previewCards.filter { card in !outputs.contains { $0.id == card.id } }
             Form {
                 controls(program, lastRun: snapshot.lastRun)
+                if program.enabled && (program.permissions.notifications == true || program.permissions.requests == true) {
+                    NotificationSuggestion()
+                }
                 triggers(program)
-                if !outputs.isEmpty || !linked.isEmpty {
-                    cards(outputs + linked)
+                if !outputs.isEmpty {
+                    cards(outputs)
                 }
                 if !historical.isEmpty { previewSection(historical) }
                 notes(program, outputs: outputs)
@@ -141,11 +141,8 @@ struct AutomationDetail: View {
     private func cards(_ outputs: [Card]) -> some View {
         Section(automationText("cards")) {
             ForEach(outputs) { card in
-                HStack {
-                    NavigationLink(value: LibraryRoute.card(card.id)) {
-                        Label(card.title, systemImage: card.widgetSymbol)
-                    }
-                    WidgetMenu(card: card, session: session)
+                NavigationLink(value: LibraryRoute.card(card.id)) {
+                    Label(card.title, systemImage: card.widgetSymbol)
                 }
             }
         }
@@ -154,7 +151,13 @@ struct AutomationDetail: View {
     private func previewSection(_ cards: [Card]) -> some View {
         Section(previewText("title")) {
             ForEach(cards) { card in
-                PreviewButton(card: card, management: client, label: card.title)
+                NavigationLink {
+                    ScrollView { CardStage(card: card).padding() }
+                        .background(AppStyle.canvas)
+                        .navigationTitle(Text(verbatim: card.title))
+                } label: {
+                    Label(card.title, systemImage: card.widgetSymbol)
+                }
             }
         }
     }

@@ -12,14 +12,17 @@ func Relay(client, worker *Wire, spec []byte, wait func() error) error {
 			return err
 		}
 		switch kind {
-		case Finish:
-			if len(body) > 2048 {
+		case Finish, Rendered:
+			if kind == Finish && len(body) > 2048 {
+				return ErrProtocol
+			}
+			if kind == Rendered && (n != 0 || len(body) == 0 || len(body) > MaxRenderBytes) {
 				return ErrProtocol
 			}
 			if err := wait(); err != nil {
 				return err
 			}
-			return client.Write(Finish, body)
+			return client.Write(kind, body)
 		case Call:
 			if n == MaxCalls {
 				return ErrQuota

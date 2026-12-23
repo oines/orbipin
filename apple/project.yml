@@ -3,7 +3,6 @@ options:
   bundleIdPrefix: com.orbipin
   deploymentTarget:
     iOS: "17.0"
-    macOS: "14.0"
   createIntermediateGroups: true
   generateEmptyDirectories: false
   groupSortPosition: top
@@ -29,14 +28,12 @@ settings:
 targets:
   OrbiPinCore:
     type: framework
-    platform: [iOS, macOS]
+    platform: iOS
     sources:
       - path: OrbiPinCore/Sources
       - path: WidgetEngine/OrbiVM.c
         compilerFlags: "-w"
-      - path: ../skills/ui.js
-        buildPhase: resources
-      - path: ../skills/widget.js
+      - path: ../server/internal/surfacejs/invoke.js
         buildPhase: resources
     settings:
       base:
@@ -49,14 +46,11 @@ targets:
 
   OrbiPinUI:
     type: framework
-    platform: [iOS, macOS]
+    platform: iOS
     sources:
       - path: OrbiPinUI/Sources
     dependencies:
-      - target: OrbiPinCore_iOS
-        platforms: [iOS]
-      - target: OrbiPinCore_macOS
-        platforms: [macOS]
+      - target: OrbiPinCore
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.orbipin.ui
@@ -77,28 +71,19 @@ targets:
       - path: OrbiPinShared/Resources
         excludes: ["StarterCards.json"]
       - path: OrbiPinApp/Resources
-      - path: ../server/internal/model/SystemCapabilities.json
-        buildPhase: resources
       - path: OrbiPinIntents
     dependencies:
-      - target: OrbiPinCore_iOS
-      - target: OrbiPinUI_iOS
+      - target: OrbiPinCore
+      - target: OrbiPinUI
       - target: OrbiPinWidgets
         embed: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.orbipin.app
+        SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: YES
         PRODUCT_NAME: OrbiPin
-        # For legacy profiles without HealthKit, HomeKit and WeatherKit use NO.
-        ORBIPIN_SYSTEMS: "YES"
-        ORBIPIN_ENTITLEMENTS_NO: OrbiPinApp/OrbiPinApp.entitlements
-        ORBIPIN_ENTITLEMENTS_YES: OrbiPinApp/OrbiPinApp+Systems.entitlements
-        ORBIPIN_SYSTEM_FLAGS_YES: "ORBIPIN_WEATHER ORBIPIN_HEALTH ORBIPIN_HOME"
-        CODE_SIGN_ENTITLEMENTS: "$(ORBIPIN_ENTITLEMENTS_$(ORBIPIN_SYSTEMS))"
-        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) $(ORBIPIN_SYSTEM_FLAGS_$(ORBIPIN_SYSTEMS))"
-        ORBIPIN_INFO_NO: OrbiPinApp/Info-Legacy.plist
-        ORBIPIN_INFO_YES: OrbiPinApp/Info.plist
-        INFOPLIST_FILE: "$(ORBIPIN_INFO_$(ORBIPIN_SYSTEMS))"
+        CODE_SIGN_ENTITLEMENTS: OrbiPinApp/OrbiPinApp.entitlements
+        INFOPLIST_FILE: OrbiPinApp/Info.plist
         PROVISIONING_PROFILE_SPECIFIER: "$(ORBIPIN_APP_PROFILE)"
         GENERATE_INFOPLIST_FILE: YES
         DEVELOPMENT_LANGUAGE: en
@@ -123,8 +108,8 @@ targets:
       - path: OrbiPinWidgets/Resources
       - path: OrbiPinIntents
     dependencies:
-      - target: OrbiPinCore_iOS
-      - target: OrbiPinUI_iOS
+      - target: OrbiPinCore
+      - target: OrbiPinUI
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.orbipin.app.widgets
@@ -137,69 +122,13 @@ targets:
         SKIP_INSTALL: YES
         TARGETED_DEVICE_FAMILY: "1,2"
 
-  OrbiPinMac:
-    type: application
-    platform: macOS
-    sources:
-      - path: OrbiPinShared/PrivacyInfo.xcprivacy
-        buildPhase: resources
-      - path: OrbiPinMac/Sources
-      - path: OrbiPinShared/Sources
-      - path: OrbiPinShared/Resources
-        excludes: ["StarterCards.json"]
-      - path: OrbiPinMac/Resources
-    dependencies:
-      - target: OrbiPinCore_macOS
-      - target: OrbiPinUI_macOS
-      - target: OrbiPinMacWidgets
-        embed: true
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.orbipin.mac
-        PRODUCT_NAME: OrbiPin
-        CODE_SIGN_ENTITLEMENTS: OrbiPinMac/OrbiPinMac.entitlements
-        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
-        GENERATE_INFOPLIST_FILE: YES
-        DEVELOPMENT_LANGUAGE: en
-        COMBINE_HIDPI_IMAGES: YES
-        ENABLE_HARDENED_RUNTIME: YES
-        INFOPLIST_KEY_CFBundleDisplayName: OrbiPin
-        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.utilities
-
-  OrbiPinMacWidgets:
-    type: app-extension
-    platform: macOS
-    sources:
-      - path: OrbiPinShared/PrivacyInfo.xcprivacy
-        buildPhase: resources
-      - path: OrbiPinMacWidgets/Sources
-      - path: OrbiPinWidgets/Sources
-        excludes:
-          - OrbiPinLiveActivityWidget.swift
-          - OrbiPinWidgetBundle.swift
-      - path: OrbiPinWidgets/Resources
-      - path: OrbiPinIntents
-    dependencies:
-      - target: OrbiPinCore_macOS
-      - target: OrbiPinUI_macOS
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.orbipin.mac.widgets
-        PRODUCT_NAME: OrbiPinMacWidgets
-        INFOPLIST_FILE: OrbiPinMacWidgets/Info.plist
-        GENERATE_INFOPLIST_FILE: NO
-        CODE_SIGN_ENTITLEMENTS: OrbiPinMacWidgets/OrbiPinMacWidgets.entitlements
-        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
-        SKIP_INSTALL: YES
-
   OrbiPinCoreTests:
     type: bundle.unit-test
     platform: iOS
     sources:
       - path: OrbiPinCore/Tests
     dependencies:
-      - target: OrbiPinCore_iOS
+      - target: OrbiPinCore
       - target: OrbiPinApp
     settings:
       base:
@@ -219,18 +148,6 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.orbipin.store.tests
         TEST_TARGET_NAME: OrbiPinApp
-        GENERATE_INFOPLIST_FILE: YES
-
-  OrbiPinCoreTestsMac:
-    type: bundle.unit-test
-    platform: macOS
-    sources:
-      - path: OrbiPinCore/Tests
-    dependencies:
-      - target: OrbiPinCore_macOS
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.orbipin.core.tests.mac
         GENERATE_INFOPLIST_FILE: YES
 
 schemes:
@@ -256,14 +173,3 @@ schemes:
       config: Debug
       targets:
         - OrbiPinCoreTests
-  OrbiPinMac:
-    build:
-      targets:
-        OrbiPinMac: all
-        OrbiPinCoreTestsMac: [test]
-    run:
-      config: Debug
-    test:
-      config: Debug
-      targets:
-        - OrbiPinCoreTestsMac

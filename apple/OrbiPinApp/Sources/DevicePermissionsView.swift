@@ -1,9 +1,5 @@
-import AVFoundation
-import CoreBluetooth
 import CoreLocation
 import EventKit
-import MediaPlayer
-import Speech
 import SwiftUI
 import UserNotifications
 #if canImport(AlarmKit)
@@ -16,14 +12,7 @@ func systemPermissionTitle(_ key: String) -> String {
 
 enum SystemPermission: String {
     case ask, denied, restricted, allowed, limited, provisional, writeOnly, full
-    case precise, approximate, preciseAlways, approximateAlways, servicesOff, unavailable, healthManaged
-
-    var permitsOperation: Bool {
-        switch self {
-        case .allowed, .limited, .provisional, .full, .precise, .preciseAlways, .healthManaged: true
-        default: false
-        }
-    }
+    case precise, approximate, preciseAlways, approximateAlways, servicesOff, unavailable
 
     static func calendar(_ auth: EKAuthorizationStatus) -> Self {
         switch auth {
@@ -75,40 +64,7 @@ enum SystemPermission: String {
             case .authorizedAlways: return manager.accuracyAuthorization == .fullAccuracy ? .preciseAlways : .approximateAlways
             @unknown default: return .unavailable
             }
-        case "camera":
-            guard UIImagePickerController.isSourceTypeAvailable(.camera) else { return .unavailable }
-            switch AVCaptureDevice.authorizationStatus(for: .video) {
-            case .notDetermined: return .ask
-            case .denied: return .denied
-            case .authorized: return .allowed
-            case .restricted: return .restricted
-            @unknown default: return .unavailable
-            }
-        case "music":
-            switch MPMediaLibrary.authorizationStatus() {
-            case .notDetermined: return .ask
-            case .denied: return .denied
-            case .authorized: return .allowed
-            case .restricted: return .restricted
-            @unknown default: return .unavailable
-            }
-        case "bluetooth":
-            switch CBManager.authorization {
-            case .notDetermined: return .ask
-            case .denied: return .denied
-            case .allowedAlways: return .allowed
-            case .restricted: return .restricted
-            @unknown default: return .unavailable
-            }
-        case "speech":
-            switch SFSpeechRecognizer.authorizationStatus() {
-            case .notDetermined: return .ask
-            case .denied: return .denied
-            case .authorized: return .allowed
-            case .restricted: return .restricted
-            @unknown default: return .unavailable
-            }
-        default: return await OptionalSystems.status(key)
+        default: return .unavailable
         }
     }
 }
@@ -120,14 +76,15 @@ private final class DevicePermissions: NSObject, ObservableObject, @preconcurren
     @Published var failed = false
     private let location = CLLocationManager()
 
-    let entries = [
-        ("notifications", "bell"), ("calendar", "calendar"), ("reminders", "checklist"),
-        ("alarms", "alarm"), ("location", "location"), ("camera", "camera"),
-        ("music", "music.note"), ("bluetooth", "antenna.radiowaves.left.and.right"),
-        ("speech", "waveform"), ("health", "heart"), ("home", "house")
-    ].filter { key, _ in
-        NativeOperations.capabilities.values.contains { $0.permission == key && $0.local }
-    }
+    let entries: [(String, String)] = {
+        var rows = [("notifications", "bell")]
+        guard !ProcessInfo.processInfo.isiOSAppOnMac else { return rows }
+        rows += [("calendar", "calendar"), ("reminders", "checklist"), ("location", "location")]
+        #if canImport(AlarmKit)
+        if #available(iOS 26, *) { rows.append(("alarms", "alarm")) }
+        #endif
+        return rows
+    }()
 
     func refresh() async {
         var result: [String: SystemPermission] = [:]
@@ -158,14 +115,7 @@ private final class DevicePermissions: NSObject, ObservableObject, @preconcurren
                 // The permissions page never starts a location session.
                 location.delegate = self
                 location.requestWhenInUseAuthorization()
-            case "camera": _ = await AVCaptureDevice.requestAccess(for: .video)
-            case "music": _ = await MPMediaLibrary.requestAuthorization()
-            case "speech":
-                await withCheckedContinuation { continuation in
-                    SFSpeechRecognizer.requestAuthorization { _ in continuation.resume() }
-                }
-            case "bluetooth": LocalBluetooth.shared.authorize()
-            default: try await OptionalSystems.request(key)
+            default: break
             }
         } catch {
             if await SystemPermission.status(key) == .ask { failed = true }
@@ -219,7 +169,7 @@ struct DevicePermissionsView: View {
     }
 
     @ViewBuilder private func control(_ key: String, _ state: SystemPermission) -> some View {
-        let label = systemPermissionTitle(key == "home" && state == .ask ? "status.check" : "status." + state.rawValue)
+        let label = systemPermissionTitle("status." + state.rawValue)
         switch state {
         case .ask:
             Button(label) { Task { await model.request(key) } }

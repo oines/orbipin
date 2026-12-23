@@ -111,16 +111,32 @@ public struct PreviewFrame: View {
     let surface: Surface
     let family: PreviewFamily
     let size: PreviewSize
+    let interaction: OrbiPinInteraction?
     @Environment(\.colorScheme) private var colorScheme
 
-    public init(card: Card, surface: Surface, family: PreviewFamily, size: PreviewSize) {
+    public init(card: Card, surface: Surface, family: PreviewFamily, size: PreviewSize,
+                interaction: OrbiPinInteraction? = nil) {
         self.card = card
         self.surface = surface
         self.family = family
         self.size = size
+        self.interaction = interaction
     }
 
     public var body: some View {
+        if interaction == nil {
+            frame
+                .environment(\.openURL, OpenURLAction { _ in .discarded })
+                .environment(\.orbiPreview, true)
+                .allowsHitTesting(false)
+                .disabled(true)
+                .accessibilityElement(children: .combine)
+        } else {
+            frame
+        }
+    }
+
+    private var frame: some View {
         content
             .padding(.horizontal, size.horizontal)
             .padding(.vertical, size.padding)
@@ -130,11 +146,6 @@ public struct PreviewFrame: View {
             .background(family == .island ? Color.black : OrbiPalette.cardBackground)
             .clipShape(RoundedRectangle(cornerRadius: size.radius, style: .continuous))
             .environment(\.colorScheme, family == .island ? .dark : colorScheme)
-            .environment(\.openURL, OpenURLAction { _ in .discarded })
-            .environment(\.orbiPreview, true)
-            .allowsHitTesting(false)
-            .disabled(true)
-            .accessibilityElement(children: .combine)
     }
 
     @ViewBuilder
@@ -192,6 +203,6 @@ public struct PreviewFrame: View {
     private func render(_ variant: ViewVariant) -> some View {
         OrbiPinFittingView(document: surface.view, variant: variant,
                            title: surface.cardTitle ?? surface.title, surfaceId: surface.id,
-                           interaction: .none, context: family.context)
+                           interaction: interaction ?? .none, context: family.context)
     }
 }

@@ -33,7 +33,6 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	flags.SetOutput(stderr)
 	fixture := flags.String("fixture", "", "local JSON for now, event, state and mock HTTP responses")
 	manifest := flags.String("manifest", "", "program manifest (no network beyond mock responses)")
-	widget := flags.String("widget", "", "local widget JSON with render(ctx) and optional onAction(ctx)")
 	var directory string
 	flags.Func("out", "write a private snapshot and PNGs to a new directory", func(path string) error {
 		if strings.TrimSpace(path) == "" {
@@ -45,8 +44,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	appearance := flags.String("appearance", "both", "PNG appearance: light, dark or both")
 	fontLicense := flags.Bool("font-license", false, "print the bundled font license and exit")
 	flags.Usage = func() {
-		fmt.Fprintln(stderr, "Usage: orbipin-preview [--fixture FILE] [--manifest FILE] [--out NEW_DIR [--appearance light|dark|both]] program.js|view.json|-")
-		fmt.Fprintln(stderr, "       orbipin-preview --widget WIDGET.json [--fixture FILE] [--out NEW_DIR]")
+		fmt.Fprintln(stderr, "Usage: orbipin-preview [--fixture FILE] [--manifest FILE] [--out NEW_DIR [--appearance light|dark|both]] program.js|surface.json|-")
 		fmt.Fprintln(stderr, "Use - for stdin. Without --out, write only the surfaces JSON to stdout.")
 		flags.PrintDefaults()
 	}
@@ -60,26 +58,43 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	if *appearance != "light" && *appearance != "dark" && *appearance != "both" {
 		return errors.New("--appearance must be light, dark or both")
 	}
-	if (*widget == "" && flags.NArg() != 1) || (*widget != "" && (flags.NArg() != 0 || *manifest != "")) {
+	if flags.NArg() != 1 {
 		flags.Usage()
 		return errors.New("expected one input path")
 	}
 	var p core.Preview
-	var wf preview.WidgetFixture
+	var wf preview.LocalFixture
+	name := flags.Arg(0)
+	raw, err := readInput(name, stdin, 8<<20)
+	if err != nil {
+		return err
+	}
+	ext := strings.ToLower(filepath.Ext(name))
+	isJSON := ext == ".json" || ((name == "-" || ext == "") && (raw[0] == '{' || raw[0] == '['))
+	var header struct{ Script json.RawMessage }
+	if isJSON {
+		if *manifest != "" {
+			return errors.New("--manifest is only for automations")
+		}
+		if err := json.Unmarshal(raw, &header); err != nil {
+			return err
+		}
+	}
+	local := header.Script != nil
 	if *fixture != "" {
 		raw, err := readInput(*fixture, nil, 2<<20)
 		if err != nil {
 			return err
 		}
 		var dst any = &p
-		if *widget != "" {
+		if local {
 			dst = &wf
 		}
 		if err := object(raw, dst); err != nil {
 			return fmt.Errorf("fixture: %w", err)
 		}
 	}
-	if *widget != "" {
+	if local {
 		p.Now = wf.Now
 	}
 	now := time.Now()
@@ -92,26 +107,10 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	}
 	// Use one clock for JS and all frames, retaining a fixture's time zone.
 	now = now.Truncate(time.Millisecond)
-	name := flags.Arg(0)
-	if *widget != "" {
-		name = *widget
-	}
-	raw, err := readInput(name, stdin, 8<<20)
-	if err != nil {
-		return err
-	}
 	var result snapshot
-	ext := strings.ToLower(filepath.Ext(name))
-	if *widget != "" {
-		var in core.WidgetInput
-		if err := object(raw, &in); err != nil {
-			return fmt.Errorf("widget: %w", err)
-		}
-		result.Surfaces, result.Frames, err = preview.RunWidget(ctx, in, wf, now)
-	} else if ext == ".json" || ((name == "-" || ext == "") && (raw[0] == '{' || raw[0] == '[')) {
-		if *manifest != "" {
-			return errors.New("--manifest is only for JavaScript")
-		}
+	if local {
+		result.Surfaces, result.Frames, err = preview.RunLocal(ctx, raw, wf, now)
+	} else if isJSON {
 		result, err = checkJSON(raw, now.UnixMilli())
 	} else {
 		source := string(raw)
@@ -139,20 +138,6 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 			program.Behaviors, program.Actions = spec.Behaviors, spec.Actions
 		}
 		result.Surfaces, err = p.Run(ctx, program, now.UnixMilli(), stderr)
-		for i, sf := range result.Surfaces {
-			if sf.LocalWidget == nil {
-				continue
-			}
-			in := core.WidgetInput{LocalWidgetDefinition: *sf.LocalWidget, Title: sf.Title, Key: *sf.Key, Fallback: sf.View}
-			rendered, _, e := preview.RunWidget(ctx, in, preview.WidgetFixture{}, now)
-			if e != nil {
-				return fmt.Errorf("updated widget %s: %w", in.Key, e)
-			}
-			result.WidgetUpdates = append(result.WidgetUpdates, update{Key: in.Key, Data: in.Data})
-			sf.LocalWidget = nil
-			sf.View = rendered[0].View
-			result.Surfaces[i] = sf
-		}
 		result.Notifications = p.Notifications
 		result.Requests = p.Requests
 	}
@@ -173,17 +158,11 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	return result.writePreview(stdout, directory, now, *appearance)
 }
 
-type update struct {
-	Key  string          `json:"key"`
-	Data json.RawMessage `json:"data"`
-}
-
 type snapshot struct {
-	Frames        []preview.WidgetFrame `json:"steps,omitempty"`
-	WidgetUpdates []update              `json:"widgetUpdates,omitempty"`
-	Surfaces      []model.Surface       `json:"surfaces"`
-	Notifications []model.Notification  `json:"notifications,omitempty"`
-	Requests      []model.RequestInput  `json:"requests,omitempty"`
+	Frames        []preview.LocalStep  `json:"steps,omitempty"`
+	Surfaces      []model.Surface      `json:"surfaces"`
+	Notifications []model.Notification `json:"notifications,omitempty"`
+	Requests      []model.RequestInput `json:"requests,omitempty"`
 }
 
 func (s snapshot) writePreview(stdout io.Writer, directory string, now time.Time, appearance string) error {
@@ -260,11 +239,6 @@ func checkJSON(raw []byte, now int64) (snapshot, error) {
 				return snapshot{}, fmt.Errorf("steps: %w", err)
 			}
 		}
-		if metadata := top["widgetUpdates"]; metadata != nil {
-			if err := json.Unmarshal(metadata, &result.WidgetUpdates); err != nil {
-				return snapshot{}, fmt.Errorf("widgetUpdates: %w", err)
-			}
-		}
 		if data := top["surfaces"]; data != nil {
 			if err := json.Unmarshal(data, &items); err != nil || items == nil {
 				return snapshot{}, errors.New("surfaces must be an array")
@@ -299,24 +273,9 @@ func checkJSON(raw []byte, now int64) (snapshot, error) {
 	result.Surfaces = make([]model.Surface, 0, len(items))
 	seen := map[string]bool{}
 	for i, item := range items {
-		var sf model.Surface
-		var err error
-		if json.Unmarshal(item, &sf) == nil && preview.IsWidgetView(sf.View) {
-			if sf.ID == "" {
-				sf.ID = fmt.Sprintf("preview_widget_%d", i)
-				sf.Status = "active"
-				sf.Version = 1
-				sf.CreatedAt = model.FormatMs(now)
-				sf.UpdatedAt = sf.CreatedAt
-				sf.Presentations = []string{"widget"}
-				if sf.Title == "" {
-					sf.Title = "Preview"
-				}
-			}
-			sf.LocalWidget = nil
-			_, err = preview.Targets(sf)
-		} else {
-			sf, err = core.PreviewSurface(item, now)
+		sf, err := core.PreviewSurface(item, now)
+		if sf.Script != "" {
+			return snapshot{}, errors.New("pass a single script Surface for offline simulation")
 		}
 		if err != nil {
 			return snapshot{}, fmt.Errorf("surfaces[%d]: %w", i, err)

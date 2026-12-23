@@ -458,6 +458,36 @@ final class CardTests: XCTestCase {
         XCTAssertTrue(session.surfaces.isEmpty)
     }
 
+    @MainActor
+    func testConcurrentRefreshWaitsForTheNextPullAndKeepsConfirmedInstall() async throws {
+        let store = try signedInStore()
+        defer { store.clearAll() }
+        let device = Device(id: "local", name: "Phone", platform: "ios")
+        var slot: CheckedContinuation<ActiveSurface, Never>?
+        var calls = 0
+        let session = DeviceSession(store: store) { _ in
+            calls += 1
+            return await withCheckedContinuation { slot = $0 }
+        }
+        let first = Task { await session.refresh() }
+        while calls < 1 { await Task.yield() }
+        let added = StarterCard(id: .counter, language: .en).card.primary
+        session.acceptInstalledSurface(added)
+        XCTAssertEqual(store.loadSurfaces(), [added])
+
+        let ready = Task { @MainActor in
+            slot?.resume(returning: ActiveSurface(device: device, surfaces: []))
+            while calls < 2 { await Task.yield() }
+            XCTAssertEqual(session.surfaces, [added])
+            let latest = self.sample(id: "new")
+            slot?.resume(returning: ActiveSurface(device: device, surfaces: [added, latest]))
+        }
+        await session.refresh()
+        XCTAssertEqual(session.surfaces.map(\.id), [added.id, "new"])
+        await ready.value
+        await first.value
+    }
+
     private func signedInStore() throws -> SharedStore {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: "test.orbipin.\(UUID().uuidString)"))
         let store = SharedStore(defaults: defaults, credentials: MemoryVault())

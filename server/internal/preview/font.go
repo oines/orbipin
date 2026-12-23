@@ -239,3 +239,8 @@ func (p *painter) lines(f font.Face, text string, width, limit int) []string {
 	}
 	return append(lines, string(line))
 }
+
+func opacity(c color.RGBA, amount float64) color.RGBA {
+	alpha := max(0.0, min(1.0, amount))
+	return color.RGBA{uint8(float64(c.R) * alpha), uint8(float64(c.G) * alpha), uint8(float64(c.B) * alpha), uint8(float64(c.A) * alpha)}
+}

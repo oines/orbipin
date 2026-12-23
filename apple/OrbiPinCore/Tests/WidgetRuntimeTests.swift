@@ -2,57 +2,262 @@ import XCTest
 @testable import OrbiPinCore
 
 final class WidgetRuntimeTests: XCTestCase {
+    private let now = Date(timeIntervalSince1970: 1_800_000_000)
+    private let counter = """
+    function onAction(ctx) {
+      ctx.state.n = (ctx.state.n ?? 0) + 1
+      if (ctx.action === "broken") ctx.state.invalid = true
+    }
+    function render(ctx) {
+      if (ctx.state.invalid) return {version:2, root:{type:"not-a-node"}}
+      const text = ctx.data.label + ":" + (ctx.state.n ?? 0) + ":" + ctx.now
+      return {version:2, root:{type:"text",text}, variants:{widgetSmall:{type:"text",text}}}
+    }
+    """
+
     private func surface(_ source: String) -> Surface {
-        var widget = Surface(id:"srf_one",title:"Real widget",presentations:[.widget],
-            view:ViewDocument(root:ViewNode(kind:.text(TextNode(text:"fallback")))),status:.active,
-            version:1,createdAt:"",updatedAt:"")
-        widget.localWidget = LocalWidgetDefinition(source: source, data:.object(["day":.string("Sun")]), detail:true)
-        return widget
+        Surface(id: "one", title: "Widget", presentations: [.widget],
+                view: ViewDocument(root: ViewNode(kind: .text(TextNode(text: "fallback")))),
+                status: .active, version: 1, createdAt: "", updatedAt: "", script: source,
+                data: .object(["label": .string("A")]))
     }
 
-    func testDesktopIntentRoutingPreservesNativeAndCloudHosts() {
-        var widget = surface("function render(){return Text('Hello')}")
-        XCTAssertTrue(WidgetRuntime.canRunInWidgetExtension(widget, action: "next"))
-        widget.localWidget?.automationId = "prg_feed"
-        XCTAssertTrue(WidgetRuntime.canRunInWidgetExtension(widget, action: "next"))
-        XCTAssertFalse(WidgetRuntime.canRunInWidgetExtension(widget, action: "cloud:run"))
-        widget.localWidget?.hosts = ["example.org"]
-        XCTAssertTrue(WidgetRuntime.canRunInWidgetExtension(widget, action: "refresh"))
-        for name in ["haptics.play", "alarm.create", "device.info"] {
-            widget.localWidget?.operations = [name]
-            XCTAssertFalse(WidgetRuntime.canRunInWidgetExtension(widget, action: "next"))
-        }
-        widget.localWidget = nil
-        XCTAssertFalse(WidgetRuntime.canRunInWidgetExtension(widget, action: "legacy"))
-    }
-
-    func testLocalReloadOnlySkipsOneMatchingTimeline() throws {
+    private func directory() throws -> URL {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: dir) }
-        let file = dir.appendingPathComponent("device-widget")
-        let now = Date(timeIntervalSince1970: 1_800_000_000)
-        try Data().write(to: file.appendingPathExtension("lock"))
-        func consume(_ family: String = "large", revision: Int = 1, after delay: Double = 0) -> Bool {
-            WidgetReload.consume(for: file, revision: revision, family: family, now: now.addingTimeInterval(delay))
+        addTeardownBlock { try? FileManager.default.removeItem(at: dir) }
+        return dir
+    }
+
+    private func text(_ view: ViewDocument) -> String {
+        if case .text(let node) = view.root.kind { return node.text }
+        XCTFail("Expected text")
+        return ""
+    }
+
+    func testSingleSynchronousActionRendersAllVariantsWithImmutableInput() throws {
+        let item = surface("""
+        let renders = 0
+        function onAction(ctx) {
+          ctx.state.n = Number(ctx.params.step)
+          ctx.state.action = ctx.action
         }
-        XCTAssertFalse(consume())
-        for _ in 0..<10 {
-            WidgetReload.record(for: file, revision: 1, family: "large", now: now)
-            XCTAssertFalse(consume("medium"))
-            XCTAssertTrue(consume(after: 0.2))
-            XCTAssertFalse(consume(after: 0.3), "A subsequent push must still synchronize")
+        function render(ctx) {
+          if (++renders !== 1) throw Error("duplicate render")
+          const data = {word:ctx.data.label, number:String(ctx.state.n)}
+          return {version:2, data, root:{type:"text",text:{$ref:"word"}},
+            variants:{widgetSmall:{type:"text",text:{$ref:"number"}}}, onTap:{actionId:"again"}}
         }
-        WidgetReload.record(for: file, revision: 1, family: "large", now: now)
-        XCTAssertFalse(consume(revision: 2))
-        XCTAssertFalse(consume())
-        WidgetReload.record(for: file, revision: 1, family: nil, now: now)
-        XCTAssertTrue(consume("small"))
-        WidgetReload.record(for: file, revision: 1, family: "large", now: now)
-        XCTAssertFalse(consume(after: 12))
-        WidgetReload.record(for: file, revision: 1, family: "large", now: now)
-        WidgetReload.clear(for: file)
-        XCTAssertFalse(consume())
+        """)
+        let result = try WidgetRuntime.trial(item, action: "add", params: ["step": "4"], state: [:], now: now)
+        XCTAssertEqual(result.state, ["n": .number(4), "action": .string("add")])
+        XCTAssertEqual(text(result.view), "A")
+        XCTAssertEqual(result.view.variants?.widgetSmall?.kind, .text(TextNode(text: "4")))
+        XCTAssertEqual(result.view.onTap, .action(actionId: "again", params: nil))
+        let wire = try JSONDecoder().decode(Surface.self, from: JSONEncoder().encode(item))
+        XCTAssertEqual(wire, item)
+        XCTAssertEqual(text(wire.view), "fallback")
+    }
+
+    func testScriptRejectsDynamicCodeJobsAndNativeOperations() {
+        for source in [
+            "async function render(ctx) { return {} }",
+            "function render(ctx) { return import('missing') }",
+            "function render(ctx) { return {then(){}} }",
+            "function render(ctx) { return Promise.resolve(1) }",
+            "function render(ctx) { queueMicrotask(()=>{}); return {version:2,root:{type:'text',text:'ok'}} }",
+            "function render(ctx) { new Uint8Array(1); return {version:2,root:{type:'text',text:'ok'}} }",
+            "function render(ctx) { return {version:2,root:{type:'button',label:'Add',actionId:'add'}} }",
+            "function render(ctx) { return {version:2, root:{type:'text',text:String(eval('1'))}} }",
+            "function render(ctx) { return {version:2, root:{type:'text',text:String(Function('return 1')())}} }",
+            "function render(ctx) { return ctx.system('timer.start', {}) }",
+            "function render(ctx) { return ctx.fetch('https://example.org') }",
+            "function render(ctx) { return fetch('https://example.org') }"
+        ] {
+            XCTAssertThrowsError(try WidgetRuntime.render(surface(source), state: [:]), source)
+        }
+        let script = "function render(){return {version:2, root:{type:'text', text:'ok'}}}"
+        for action in ["async function onAction(ctx){}", "function onAction(ctx){return {then(){}}}",
+                       "function onAction(ctx){ctx.data.label='X'}", "function onAction(ctx){ctx.data={}}",
+                       "function onAction(ctx){ctx.state = []}", "function onAction(ctx){ctx.state.value=NaN}",
+                       "function onAction(ctx){ctx.state.value='x'.repeat(65536)}"] {
+            XCTAssertThrowsError(try WidgetRuntime.simulate(surface(script + action), action: "add", state: [:]), action)
+        }
+    }
+
+    func testRenderingCannotChangeInputOrPersistNonJSON() {
+        for expression in ["ctx.data.label = 'X'", "ctx.state.n = 1", "ctx.state = {}",
+                           "ctx.state.nested[0].key = 'x'"] {
+            let script = "function render(ctx){\(expression);return {version:2,root:{type:'text',text:'ok'}}}"
+            XCTAssertThrowsError(try WidgetRuntime.render(surface(script), state: [
+                "nested": .array([.object(["key": .string("original")])])
+            ]), expression)
+        }
+    }
+
+    func testVMReportsErrorsAndSurvivesFailure() throws {
+        XCTAssertThrowsError(try WidgetRuntime.render(surface("function render(){throw Error('missing word')}"), state: [:])) {
+            XCTAssertTrue($0.localizedDescription.contains("missing word"), $0.localizedDescription)
+        }
+        for source in ["function render(){while(true){}}", "function render(){return 'x'.repeat(100000000)}",
+                       "function render(){return render()}", "function render(){"] {
+            let start = Date()
+            XCTAssertThrowsError(try WidgetRuntime.render(surface(source), state: [:]))
+            XCTAssertLessThan(Date().timeIntervalSince(start), 2)
+        }
+        XCTAssertEqual(text(try WidgetRuntime.render(surface(counter), state: [:], now: now)), "A:0:1800000000000")
+    }
+
+    func testNoScriptMayOwnAnAutomationOrLiveActivity() throws {
+        var item = surface(counter)
+        item.programId = "cloud"
+        XCTAssertThrowsError(try WidgetRuntime.render(item, state: [:]))
+        item.programId = nil
+        item.presentations.append(.liveActivity)
+        XCTAssertFalse(item.supportsLiveActivity)
+        XCTAssertThrowsError(try WidgetRuntime.render(item, state: [:]))
+        item.script = nil
+        XCTAssertTrue(item.supportsLiveActivity)
+        XCTAssertEqual(try WidgetRuntime.resolve(item), item)
+    }
+
+    func testInvalidAndHiddenLocalOutputIsRejected() throws {
+        for object in [
+            "{version:1, root:{type:'text', text:'X'}}",
+            "{version:2, root:{type:'button', label:'add', actionId:'add', local:true}}",
+            "{version:2, root:{type:'text',text:'x'},variants:{wrong:{type:'text',text:'x'}}}",
+            "{version:2, root:{type:'text',text:'x'},onTap:{url:'file:///etc'}}",
+            "{version:2, root:{type:'text',text:'x'},onTap:{actionId:'add', local:true}}",
+            "{version:2, root:{type:'text',text:'x', frame:{width:1}}}",
+            "{version:2, root:{type:'vstack', children:Array(25).fill({type:'divider'})}}",
+            "{version:2, root:{type:'progress',value:2}}",
+            "{version:2, root:{type:'image',source:{kind:'url',url:'https://example.org'},frame:{width:32,height:32}}}",
+            "{version:2, root:{type:'vstack', children:[{type:'text',text:'x',when:{ref:'hidden'},gap:5}]}}",
+            "{version:2, root:Array(13).fill(0).reduce(n=>({type:'hstack',children:[n]}),{type:'divider'})}",
+            "{version:2, root:{type:'grid',children:Array(11).fill({type:'vstack',children:Array(24).fill({type:'divider'})})}}"
+        ] {
+            let source = "function render(ctx){return \(object)}"
+            XCTAssertThrowsError(try WidgetRuntime.render(surface(source), state: [:]), object)
+        }
+        let link = surface("function render(){return {version:2,root:{type:'button',label:'Open',url:'https://example.org'}}}")
+        guard case .link = try WidgetRuntime.render(link, state: [:]).root.kind else {
+            return XCTFail("An explicit navigation target must remain a link")
+        }
+    }
+
+    func testTapAliasesNormalizeAfterAnActionAcrossAllVariants() throws {
+        let item = surface("""
+        function onAction(ctx) { ctx.state.ready = true }
+        function render(ctx) {
+          if (!ctx.state.ready) return {version:2, root:{type:'text', text:'waiting'}}
+          return {version:2, data:{id:'7', run:'retry', page:'https://example.org'},
+                  root:{type:'button', label:'Open', onTap:{url:{$ref:'page'}}},
+                  onTap:{actionId:'tap'},
+                  variants:{widgetMedium:{type:'link',label:'Retry',
+                            onTap:{actionId:{$ref:'run'},params:{id:{$ref:'id'}}}}}}
+        }
+        """)
+        let result = try WidgetRuntime.trial(item, action: "go", state: [:])
+        XCTAssertEqual(result.view.onTap, .action(actionId: "tap", params: nil))
+        XCTAssertEqual(result.view.root.kind, .link(LinkNode(label: "Open", url: "https://example.org", style: .secondary)))
+        XCTAssertEqual(result.view.variants?.widgetMedium?.kind,
+                       .button(ButtonNode(label: "Retry", actionId: "retry", params: ["id": "7"], style: .plain)))
+        let saved = try JSONEncoder().encode(result.view)
+        XCTAssertEqual(try JSONDecoder().decode(ViewDocument.self, from: saved), result.view)
+        for bad in [
+            "{type:'button',label:'X',onTap:{url:'https://example.org'},actionId:'retry'}",
+            "{type:'link',label:'X',onTap:{actionId:'a',url:'https://example.org'}}",
+            "{type:'button',label:'X',onTap:{actionId:'a',local:true}}",
+            "{type:'text',text:'X',onTap:{actionId:'a'}}"
+        ] {
+            let source = "function render(){return {version:2,root:\(bad)}}"
+            XCTAssertThrowsError(try WidgetRuntime.render(surface(source), state: [:]))
+        }
+    }
+
+    func testCacheDoesNotReexecuteForAnotherSizeOrMetadataOnlyChange() throws {
+        let root = try directory()
+        var item = surface(counter)
+        let cache = WidgetCache(root: root, device: "device", id: item.id)
+        let first = try cache.read(item, now: now)
+        XCTAssertEqual(text(first), "A:0:1800000000000")
+        item.version += 1
+        let later = now.addingTimeInterval(20)
+        XCTAssertEqual(try cache.read(item, now: later), first)
+        XCTAssertEqual(try cache.read(item, now: later).variants?.widgetSmall?.kind, first.root.kind)
+        let tapped = try cache.commit(item, action: "add", now: later)
+        XCTAssertEqual(text(tapped), "A:1:1800000020000")
+        XCTAssertTrue(cache.needsLocalTimeline(now: later))
+        XCTAssertTrue(cache.needsLocalTimeline(now: later.addingTimeInterval(1)))
+        XCTAssertFalse(cache.needsLocalTimeline(now: later.addingTimeInterval(10)))
+        item.data = .object(["label": .string("B")])
+        XCTAssertEqual(text(try cache.read(item, now: later)), "B:1:1800000020000")
+        item.script = counter.replacingOccurrences(of: "ctx.data.label", with: "'new'")
+        XCTAssertEqual(text(try cache.read(item, now: later)), "new:1:1800000020000")
+        let other = WidgetCache(root: root, device: "other", id: item.id)
+        XCTAssertEqual(text(try other.read(item, now: later)), "new:0:1800000020000")
+        cache.discard()
+        XCTAssertEqual(text(try cache.read(item, now: later)), "new:0:1800000020000")
+    }
+
+    func testRebuildOfBrokenViewRetainsDecodableState() throws {
+        let root = try directory()
+        let item = surface(counter)
+        let cache = WidgetCache(root: root, device: "one", id: item.id)
+        try cache.commit(item, action: "add", now: now)
+        let files = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
+        let saved = try XCTUnwrap(files.first { $0.pathExtension.isEmpty })
+        try Data(#"{"state":{"n":7},"view":false}"#.utf8).write(to: saved, options: .atomic)
+        XCTAssertEqual(text(try cache.read(item, now: now)), "A:7:1800000000000")
+        XCTAssertEqual(text(try cache.commit(item, action: "add", now: now)), "A:8:1800000000000")
+    }
+
+    func testBadRenderAndStaleCommitPreserveBothStateAndView() throws {
+        let root = try directory()
+        let item = surface(counter)
+        let cache = WidgetCache(root: root, device: "a", id: item.id)
+        let first = try cache.commit(item, action: "add", now: now)
+        XCTAssertThrowsError(try cache.commit(item, action: "broken", now: now))
+        var checked = false
+        let stale = WidgetCache(root: root, device: "a", id: item.id) {
+            if checked { throw WidgetFailure.changed }
+            checked = true
+        }
+        XCTAssertThrowsError(try stale.commit(item, action: "add", now: now))
+        XCTAssertEqual(try cache.read(item, now: now), first)
+        XCTAssertEqual(text(try cache.commit(item, action: "add", now: now)), "A:2:1800000000000")
+    }
+
+    func testConcurrentTapsReadLatestStateUnderOneLock() throws {
+        let root = try directory()
+        let item = surface(counter)
+        let time = now
+        DispatchQueue.concurrentPerform(iterations: 8) { _ in
+            let cache = WidgetCache(root: root, device: "a", id: item.id)
+            do { try cache.commit(item, action: "add", now: time) }
+            catch { XCTFail("Tap failed: \(error)") }
+        }
+        let cache = WidgetCache(root: root, device: "a", id: item.id)
+        XCTAssertEqual(text(try cache.read(item, now: now)), "A:8:1800000000000")
+    }
+
+    func testCountdownExpiresOnceEvenWhenOnlyPresentInVariant() throws {
+        let item = surface("""
+        function render(ctx) {
+          const root = {type:"text", text:String(ctx.now)}
+          const end = 1800000005000
+          const timer = {type:"timer",target:new Date(end).toISOString()}
+          return {version:2,root,variants:{widgetSmall:ctx.now < end ? timer : root}}
+        }
+        """)
+        let cache = WidgetCache(root: try directory(), device: "a", id: item.id)
+        let first = try cache.read(item, now: now)
+        XCTAssertEqual(first.countdownDeadline(after: now), now.addingTimeInterval(5))
+        XCTAssertEqual(try cache.read(item, now: now.addingTimeInterval(4)), first)
+        XCTAssertTrue(cache.needsLocalTimeline(now: now.addingTimeInterval(5)))
+        let next = try cache.read(item, now: now.addingTimeInterval(5))
+        XCTAssertEqual(text(next), "1800000005000")
+        XCTAssertEqual(try cache.read(item, now: now.addingTimeInterval(6)), next)
     }
 
     func testSurfaceCacheRechecksCredentialsAndSharedBytes() throws {
@@ -63,106 +268,16 @@ final class WidgetRuntimeTests: XCTestCase {
         let app = SharedStore(defaults: defaults, credentials: vault)
         let widget = SharedStore(defaults: defaults, credentials: vault)
         try app.saveSession(token: "test", deviceId: "one")
-        var sample = surface("function render(){return Text('A')}")
+        var sample = surface(counter)
         app.saveSurfaces([sample])
         XCTAssertEqual(widget.activeSurfaces(), [sample])
         XCTAssertEqual(widget.activeSurfaces(), [sample])
-        sample.localWidget?.source = "function render(){return Text('B')}"
+        sample.data = .object(["label": .string("B")])
         app.upsertSurface(sample)
         XCTAssertEqual(widget.activeSurfaces(), [sample])
         vault.clear(account: "one")
         XCTAssertTrue(widget.activeSurfaces().isEmpty)
         try app.saveSession(token: "second", deviceId: "two")
         XCTAssertTrue(widget.activeSurfaces().isEmpty)
-    }
-
-    func testStateIsLocalAcrossDataReplacementAndFamilySwitch() async throws {
-        var s = surface("""
-        function render(ctx) {
-          ctx.state.layoutOnly = 1
-          return VStack([Text(ctx.data.day).color('secondary'),
-            Text(ctx.family + ':' + (ctx.state.n ?? 0)).font(22).bold().contentTransition('numeric'),
-            Button('Add').action('add')]).gap(2.5)
-        }
-        async function onAction(ctx) {
-          await Promise.resolve()
-          if(ctx.action === 'add') ctx.state.n = (ctx.state.n ?? 0) + Number(ctx.params.step)
-        }
-        """)
-        let state = try await WidgetRuntime.simulate(s, action:"add", params:["step":"4"], state:[:])
-        XCTAssertEqual(state,["n":.number(4)])
-        s.localWidget?.data = .object(["day":.string("Mon")])
-        let detail = WidgetRuntime.rendered(s,detail:true,state:state)
-        XCTAssertEqual(detail.view.version,3)
-        guard case .array(let nodes) = detail.view.root.widget?["children"],
-              case .object(let first) = nodes.first, case .object(let second) = nodes[1] else {
-            return XCTFail("missing view tree")
-        }
-        XCTAssertEqual(first["text"],.string("Mon"))
-        XCTAssertEqual(second["text"],.string("detail:4"))
-        XCTAssertEqual(detail.view.root.widget?["gap"],.number(2.5))
-        XCTAssertEqual(state.count,1)
-        let next = try await WidgetRuntime.simulate(s,action:"add",params:["step":"2"],state:state)
-        XCTAssertEqual(next["n"],.number(6))
-        let persisted = try JSONDecoder().decode(Surface.self,from:JSONEncoder().encode(s))
-        XCTAssertEqual(persisted,s)
-        XCTAssertEqual(persisted.view.version,2)
-    }
-
-    func testInfiniteLoopAndInvalidTreesFallBackWithoutBreakingNextRender() {
-        for source in ["function render(){ while(true){} }",
-                       "function render(){ return new Array(1e8).fill('abc') }",
-                       "function render(){ return {type:'unsupported'} }",
-                       "function render(){ return VStack([Text('a').id('a'),Text('b').id('a')]) }",
-                       "function render(ctx){return ctx.system('alarm.cancel',{})}"] {
-            let start = Date()
-            XCTAssertEqual(WidgetRuntime.rendered(surface(source),state:[:]).view.version,2)
-            XCTAssertLessThan(Date().timeIntervalSince(start),2.0)
-        }
-        let s = surface("function render(ctx){ return {type:'text',text:ctx.family} }")
-        XCTAssertEqual(WidgetRuntime.rendered(s,state:[:]).view.variants?.widgetSmall?.widget?["text"],.string("small"))
-    }
-
-    func testPreviewCannotUseRealEffects() async {
-        for effect in ["ctx.system('alarm.cancel',{})","ctx.fetch('https://example.org')"] {
-            let s = surface("function render(){return Text(1)} async function onAction(ctx){await \(effect)}")
-            do {
-                _ = try await WidgetRuntime.simulate(s,action:"read",state:[:])
-                XCTFail("accepted a real effect")
-            } catch { XCTAssertEqual(error as? WidgetFailure,.denied) }
-        }
-    }
-
-    func testPrivateWidgetDisallowsNetworkAndExits() throws {
-        var s = surface("function render(){return VStack([Link('send','https://example.org')])}")
-        s.localWidget?.operations = ["health.statistics"]
-        XCTAssertEqual(WidgetRuntime.rendered(s,state:[:]).view.version,2)
-        s.localWidget?.hosts = ["example.org"]
-        XCTAssertThrowsError(try WidgetRuntime.restricted(XCTUnwrap(s.localWidget)))
-        s.localWidget?.hosts = []
-        s.localWidget?.operations = ["home.write","health.water"]
-        XCTAssertThrowsError(try WidgetRuntime.restricted(XCTUnwrap(s.localWidget)))
-        s.localWidget?.operations = ["home.scenes","haptics.play"]
-        XCTAssertTrue(try WidgetRuntime.restricted(XCTUnwrap(s.localWidget)))
-    }
-
-    func testV3OfflineRoundTripAndDataSeparation() throws {
-        let s = surface("function render(ctx){return Text(ctx.family).font(21).color('#ffee88')}")
-        let rendered = WidgetRuntime.rendered(s,state:[:])
-        let bytes = try JSONEncoder().encode(rendered.view)
-        let doc = try JSONDecoder().decode(ViewDocument.self,from:bytes)
-        XCTAssertEqual(doc.root.widget,rendered.view.root.widget)
-        XCTAssertEqual(doc.variants?.widgetLarge?.widget?["text"],.string("large"))
-        XCTAssertEqual(s.view.version,2)
-    }
-
-    func testRejectsUndeclaredNetworkBeforeConnecting() async {
-        for url in ["http://example.org", "https://example.org:9090", "https://x.example.org",
-                    "https://u:p@example.org", "https://127.0.0.1", "https://example.org.invalid"] {
-            do {
-                _ = try await WidgetHTTP.fetch(["url":.string(url)],hosts:["example.org"])
-                XCTFail("unexpected connection")
-            } catch { XCTAssertEqual(error as? WidgetFailure,.denied) }
-        }
     }
 }

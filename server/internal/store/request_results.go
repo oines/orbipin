@@ -35,11 +35,24 @@ func (s *Store) ListDeviceRequests(deviceID string) ([]model.Request, error) {
 }
 
 func (s *Store) GetRequest(agentID, id string) (*model.Request, error) {
-	return s.withRequest("r.agent_id=?", agentID, id, nil)
+	return s.readRequest("r.agent_id=?", agentID, id)
 }
 
 func (s *Store) GetDeviceRequest(deviceID, id string) (*model.Request, error) {
-	return s.withRequest(requestTarget, deviceID, id, nil)
+	return s.readRequest(requestTarget, deviceID, id)
+}
+
+// Each snapshot rechecks the calling principal. Only expiration requires a
+// write; reread under the account lock before committing a timeout or callback.
+func (s *Store) readRequest(filter, principal, id string) (*model.Request, error) {
+	r, err := s.scanRequest(s.db.QueryRow(requestSelect+filter+" AND r.id=?", principal, id))
+	if err != nil {
+		return nil, err
+	}
+	if (r.Status == "pending" || r.Status == "executing") && model.NowMs() >= r.expires {
+		return s.withRequest(filter, principal, id, nil)
+	}
+	return &r.Request, nil
 }
 
 // The receipt deadline is independent of the time the user had to approve.

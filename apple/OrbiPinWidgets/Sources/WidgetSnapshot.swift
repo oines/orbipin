@@ -18,7 +18,7 @@ struct WidgetSnapshot {
                 return Self(surfaces: store.activeSurfaces(), confirmed: false)
             }
             // Keep local intents on the same definition as the visible timeline.
-            if response.surfaces.contains(where: { $0.localWidget != nil }) || store.loadSurfaces().contains(where: { $0.localWidget != nil }) {
+            if response.surfaces.contains(where: { $0.script != nil }) || store.loadSurfaces().contains(where: { $0.script != nil }) {
                 store.saveSurfaces(response.surfaces)
                 store.lastSyncAt = started
             }

@@ -1,6 +1,7 @@
-"browse" = "Explore Examples";
+"browse" = "Try Examples First";
 "title" = "Example Widgets";
 "preview" = "Preview";
 "add" = "Add";
 "open" = "Open";
 "unavailable" = "Couldn’t run this example.";
+"login" = "Sign In to Add";

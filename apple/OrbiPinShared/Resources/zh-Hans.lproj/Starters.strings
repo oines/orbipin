@@ -1,6 +1,7 @@
-"browse" = "体验示例";
+"browse" = "先试玩示例";
 "title" = "示例小组件";
 "preview" = "预览";
 "add" = "添加";
 "open" = "打开";
 "unavailable" = "暂时无法运行这个示例。";
+"login" = "登录并添加";

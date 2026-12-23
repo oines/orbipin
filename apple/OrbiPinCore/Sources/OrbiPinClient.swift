@@ -7,20 +7,24 @@ public final class OrbiPinClient: @unchecked Sendable {
     public let timeout: TimeInterval
     private let session: URLSession
 
+    // Reuse connections across actions and sync calls. Authentication stays
+    // on each URLRequest, never in cookies, credentials, or a response cache.
+    private static let transport: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForResource = 30
+        configuration.waitsForConnectivity = false
+        configuration.httpShouldSetCookies = false
+        configuration.httpCookieStorage = nil
+        configuration.urlCredentialStorage = nil
+        configuration.urlCache = nil
+        return URLSession(configuration: configuration)
+    }()
+
     public init(baseURL: URL, token: String? = nil, timeout: TimeInterval = 15, session: URLSession? = nil) {
         self.baseURL = baseURL
         self.token = token
         self.timeout = timeout
-        if let session {
-            self.session = session
-        } else {
-            let configuration = URLSessionConfiguration.ephemeral
-            configuration.timeoutIntervalForRequest = timeout
-            configuration.timeoutIntervalForResource = max(timeout * 2, 20)
-            configuration.waitsForConnectivity = false
-            configuration.httpShouldSetCookies = false
-            self.session = URLSession(configuration: configuration)
-        }
+        self.session = session ?? Self.transport
     }
 
     // MARK: - URL helpers (pure, testable)
@@ -179,7 +183,9 @@ public final class OrbiPinClient: @unchecked Sendable {
 
     private func perform(_ request: URLRequest) async throws -> (Data, URLResponse) {
         do {
-            return try await session.data(for: request, delegate: DeviceEndpointPolicy.shared)
+            var outgoing = request
+            outgoing.timeoutInterval = timeout
+            return try await session.data(for: outgoing, delegate: DeviceEndpointPolicy.shared)
         } catch let error as OrbiPinError {
             throw error
         } catch {

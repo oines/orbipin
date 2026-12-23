@@ -16,6 +16,7 @@ type RequestDelivery struct {
 	Attempt             int
 	lease               int64
 	Interactive         bool
+	Changed             bool
 	Preview             *apns.RequestPreview
 }
 
@@ -36,6 +37,7 @@ func (s *Store) ClaimRequestDelivery(now int64) (*RequestDelivery, error) {
 		return nil, err
 	}
 	r, err := s.scanRequest(tx.QueryRow(requestSelect+"r.id=?", d.ID))
+	unfinished := r != nil && r.Result == nil
 	switch {
 	case errors.Is(err, ErrRequestUnavailable):
 		_, err = tx.Exec("UPDATE request_work SET due=NULL WHERE id=?", d.ID)
@@ -61,6 +63,7 @@ func (s *Store) ClaimRequestDelivery(now int64) (*RequestDelivery, error) {
 	if err != nil {
 		return nil, err
 	}
+	d.Changed = unfinished && r.Result != nil
 	return d, tx.Commit()
 }
 

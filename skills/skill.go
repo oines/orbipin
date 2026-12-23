@@ -13,7 +13,7 @@ var Template string
 
 // Revision identifies the instructions, independent of the host and caller's token.
 //
-//go:embed references/*.md examples/*.json ui.js widget.js
+//go:embed references/*.md examples/*.json
 var files embed.FS
 
 var Revision = revision()
@@ -59,9 +59,3 @@ func render(baseURL, credentials string) string {
 		"{{ORBIPIN_AUTH}}", credentials,
 	).Replace(Template)
 }
-
-//go:embed ui.js
-var UI string
-
-//go:embed widget.js
-var WidgetBridge string

@@ -48,12 +48,18 @@ extension ManagementClient {
     }
 
     public func createAgent(name: String) async throws -> String {
-        struct Response: Decodable { let prompt: String }
+        try await createAgentEnrollment(name: name).prompt
+    }
+
+    /// Only the creation response includes a private prompt. Keep the ID to
+    /// check first use of this exact grant, even for identical agent names.
+    public func createAgentEnrollment(name: String) async throws -> (id: String, prompt: String) {
+        struct Response: Decodable { let id, prompt: String }
         var req = try request("POST", "tokens", body: JSONEncoder().encode(["name": name]))
         let language = Locale.current.language.languageCode?.identifier == "zh" ? "zh-Hans" : "en"
         req.setValue(language, forHTTPHeaderField: "Accept-Language")
         let response = try await http.send(req, as: Response.self, expecting: [201])
-        return response.prompt
+        return (response.id, response.prompt)
     }
 
     public func revokeAgent(id: String) async throws {

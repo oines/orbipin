@@ -1,10 +1,6 @@
 import OrbiPinCore
 import SwiftUI
-#if os(macOS)
-import AppKit
-#else
 import UIKit
-#endif
 
 /// Explicit taps only. External URLs can never invoke the device action API.
 @MainActor
@@ -26,11 +22,7 @@ final class LinkRouter: ObservableObject {
 
     convenience init() {
         self.init { url, completion in
-            #if os(iOS)
             UIApplication.shared.open(url, options: [:]) { opened in completion(opened) }
-            #else
-            completion(NSWorkspace.shared.open(url))
-            #endif
         }
     }
 

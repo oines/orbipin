@@ -30,6 +30,8 @@ struct AccountView: View {
     @Environment(\.authorizationController) private var authorizationController
     @Environment(\.colorScheme) private var colorScheme
     @State private var exploring = false
+    @State private var addAfterSignIn: StarterCard?
+    @State private var installError: String?
     @State private var signingIn = false
     @State private var failure: String?
 
@@ -38,34 +40,26 @@ struct AccountView: View {
             if session.isSignedIn {
                 ProgramLibrary(session: session, disconnect: disconnect, pendingSurfaceID: $links.pendingSurfaceID)
                     .environmentObject(links)
-                    .id(session.management != nil)
             } else {
-                #if os(iOS)
                 NavigationStack {
                     welcome
                         .toolbar {
                             ToolbarItemGroup(placement: .primaryAction) {
                                 #if canImport(AlarmKit)
-                                if #available(iOS 26, *) {
+                                if #available(iOS 26, *), !ProcessInfo.processInfo.isiOSAppOnMac {
                                     NavigationLink { ClockLibrary() } label: {
                                         Label(String(localized: "title", table: "Clocks"), systemImage: "alarm")
                                     }
                                     .accessibilityIdentifier("welcome.clock")
                                 }
                                 #endif
-                                NavigationLink { DevicePermissionsView() } label: {
-                                    Label("manage.permissions", systemImage: "hand.raised")
-                                }
-                                .accessibilityIdentifier("welcome.permissions")
                             }
                         }
                 }
                 .tint(AppStyle.brand)
-                #else
-                welcome
-                #endif
             }
         }
+        .managementError($installError)
         .overlay(alignment: .bottom) {
             if links.failed {
                 Label(links.failureMessage, systemImage: "exclamationmark.circle")
@@ -90,6 +84,7 @@ struct AccountView: View {
         .onChange(of: session.isSignedIn) { _, signedIn in
             if !signedIn {
                 appleUser = ""
+                addAfterSignIn = nil
                 links.pendingSurfaceID = nil
             }
         }
@@ -115,15 +110,6 @@ struct AccountView: View {
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.top, 10)
-                    Button { exploring = true } label: {
-                        Text("browse", tableName: "Starters")
-                            .font(.headline)
-                            .frame(minHeight: 44)
-                    }
-                    .accessibilityIdentifier("welcome.examples")
-                    .buttonStyle(.plain)
-                    .foregroundStyle(AppStyle.brand)
-                    .padding(.top, 14)
                     Spacer(minLength: 44)
                     Text("account.storage")
                         .font(.footnote)
@@ -140,6 +126,16 @@ struct AccountView: View {
                         .id(colorScheme)
                         .frame(height: 52)
                     }
+                    Button { exploring = true } label: {
+                        Text("browse", tableName: "Starters")
+                            .font(.headline)
+                            .frame(minHeight: 44)
+                    }
+                    .accessibilityIdentifier("welcome.examples")
+                    .buttonStyle(.plain)
+                    .foregroundStyle(AppStyle.brand)
+                    .padding(.top, 8)
+                    .disabled(signingIn)
                     HStack(spacing: 22) {
                         Link("links.privacy", destination: OrbiPinClient.serviceURL.appending(path: "privacy"))
                             .frame(minHeight: 44)
@@ -155,7 +151,16 @@ struct AccountView: View {
                 .padding(.vertical, 34)
             }
         }
-        .sheet(isPresented: $exploring) { StarterGallery(session: nil) }
+        .sheet(isPresented: $exploring, onDismiss: {
+            guard let selected = addAfterSignIn else { return }
+            addAfterSignIn = nil
+            Task { await signIn(adding: selected) }
+        }) {
+            StarterGallery(session: nil, onSignIn: { selected in
+                addAfterSignIn = selected
+                exploring = false
+            })
+        }
         .alert("account.signInFailed", isPresented: Binding(
             get: { failure != nil }, set: { if !$0 { failure = nil } }
         )) {
@@ -164,7 +169,7 @@ struct AccountView: View {
     }
 
     @MainActor
-    private func signIn() async {
+    private func signIn(adding starter: StarterCard? = nil) async {
         guard !signingIn, !session.isSignedIn else { return }
         signingIn = true
         defer { signingIn = false }
@@ -172,7 +177,13 @@ struct AccountView: View {
             let result = try await authorizationController.appleAuthorization()
             try await session.signIn(with: result.proof, device: .current)
             appleUser = result.user
+            let device = session.store.deviceId
             await start()
+            if let starter, session.store.deviceId == device, session.isSignedIn {
+                do { links.pendingSurfaceID = try await starter.install(in: session) }
+                catch is CancellationError { return }
+                catch { installError = ManagementMessage.text(error) }
+            }
         } catch ASAuthorizationError.canceled {
             return
         } catch is CancellationError {
@@ -199,20 +210,17 @@ struct AccountView: View {
 
 private extension DeviceRegistration {
     @MainActor static var current: Self {
-        #if os(iOS)
+        if ProcessInfo.processInfo.isiOSAppOnMac {
+            return Self(name: "Mac", platform: "macos", model: "Mac", osVersion: UIDevice.current.systemVersion,
+                        capabilities: DeviceCapabilities(widgets: false, liveActivities: false, dynamicIsland: false,
+                                                         lockScreen: false, menuBar: false))
+        }
         let device = UIDevice.current
         let phone = device.userInterfaceIdiom == .phone
         return Self(name: device.model, platform: phone ? "ios" : "ipados", model: device.model,
                     osVersion: device.systemVersion, capabilities: DeviceCapabilities(
                         widgets: true, liveActivities: true, dynamicIsland: phone, lockScreen: true, menuBar: false
                     ))
-        #else
-        let version = ProcessInfo.processInfo.operatingSystemVersion
-        return Self(name: "Mac", platform: "macos", model: "Mac",
-                    osVersion: "\(version.majorVersion).\(version.minorVersion)", capabilities: DeviceCapabilities(
-                        widgets: true, liveActivities: false, dynamicIsland: false, lockScreen: false, menuBar: true
-                    ))
-        #endif
     }
 }
 
@@ -231,7 +239,6 @@ private struct AppleButton {
     func makeCoordinator() -> Coordinator { Coordinator(action) }
 }
 
-#if os(iOS)
 extension AppleButton: UIViewRepresentable {
     func makeUIView(context: Context) -> ASAuthorizationAppleIDButton {
         let button = ASAuthorizationAppleIDButton(type: .signIn, style: style)
@@ -241,15 +248,3 @@ extension AppleButton: UIViewRepresentable {
     }
     func updateUIView(_ view: ASAuthorizationAppleIDButton, context: Context) {}
 }
-#else
-extension AppleButton: NSViewRepresentable {
-    func makeNSView(context: Context) -> ASAuthorizationAppleIDButton {
-        let button = ASAuthorizationAppleIDButton(type: .signIn, style: style)
-        button.cornerRadius = 15
-        button.target = context.coordinator
-        button.action = #selector(Coordinator.activate)
-        return button
-    }
-    func updateNSView(_ view: ASAuthorizationAppleIDButton, context: Context) {}
-}
-#endif

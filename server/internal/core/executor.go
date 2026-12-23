@@ -203,6 +203,9 @@ func (e executor) handleError(job model.Job, cause error, externalWrite bool, du
 	if errors.Is(cause, store.ErrProgramDisabled) && !externalWrite {
 		return e.skip(job, "program disabled")
 	}
+	if job.Kind == "action" && errors.Is(cause, store.ErrProgramChanged) && !externalWrite {
+		return e.skip(job, "the program or action changed after this tap")
+	}
 
 	reason := strings.TrimSpace(cause.Error())
 	if job.Kind == "request" {

@@ -4,7 +4,7 @@
 
 ## 发起与继续处理
 
-Agent 使用自己的凭据读取 `GET /api/v1/capabilities` 和 `GET /api/v1/capabilities/{group}`。只有 `remote: true` 的操作可发往设备。`available` 说明有设备登记了该操作，并不表示用户已授予系统权限或设备在线。`local`、`foreground`、`minIOS`、`permission` 和 `unavailable` 描述本地调用能力及限制。
+Agent 使用自己的凭据读取 `GET /api/v1/capabilities` 和 `GET /api/v1/capabilities/{group}`。只有 `remote: true` 的操作可发往设备。`available` 说明有设备登记了该操作，并不表示用户已授予系统权限或设备在线。`foreground`、`minIOS` 和 `permission` 分别说明前台要求、最低系统版本和授权类别。详见[设备操作目录](system-apis.md)。
 
 ```http
 POST /api/v1/requests
@@ -15,7 +15,7 @@ Content-Type: application/json
 
 - 每个意图使用独立的 `key`，网络中断时用相同键和原始参数重试，保留期内不延长到期时间、不扩充设备名单。相同键配不同参数返回 409。
 - 默认有效期 900 秒，启动计时器默认 120 秒。可指定 1 到 86400 秒的 `ttlSeconds`。支持批量的操作可以用 `items` 数组代替 `params`，每批 1 到 100 项。输入上限 256 KiB。
-- 创建立即返回，处理中为 HTTP 202。没有同步等待参数。保持当前任务活跃，用 `next.path` 指向的 `GET /api/v1/requests/{id}` 检查状态。收到结果即继续原任务，用户无需再发消息。仅原 Agent 可读或通过 `POST /api/v1/requests/{id}/cancel` 撤回待处理请求。
+- 创建立即返回，处理中为 HTTP 202。用 `next.path` 指向的 `GET /api/v1/requests/{id}` 检查状态。省略 `wait` 或指定 `wait=0` 会立即读取当前状态。可用 `?wait=25` 等待终态，单位为秒，接受 0 到 25 的整数。超时后仍返回当前状态，不会撤销请求。若仍为 `pending` 或 `executing`，继续用同一 ID 查询。收到结果即继续原任务，用户无需再发消息。仅原 Agent 可读或通过 `POST /api/v1/requests/{id}/cancel` 撤回待处理请求。
 - `pending` 等待决定，`executing` 已由一台设备认领。终态有 `completed`、`partial`、`rejected`、`cancelled`、`expired`、`failed`。检查 `result.data`，批量结果按原始 `index` 标识成功、部分完成、失败及跳过项。遇到 `outcome_unknown` 先核对原设备，切勿直接重放写操作。
 - 自动化通过 `orbipin.request(...)` 发起。每次运行最多一项请求或一批。原版本收到 `request.<终态>` 回调，其 `ctx.event.payload` 包含 `requestId`、`key`、`status`、`result`。回调不能再发起请求。停用自动化或改变代码、权限会使未完成请求失效。
 

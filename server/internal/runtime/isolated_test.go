@@ -167,3 +167,20 @@ func TestIsolatedDeviceRequest(t *testing.T) {
 		}
 	}
 }
+
+func TestIsolatedSurfaceRenderHasNoAutomationHost(t *testing.T) {
+	const source = `function render(c) {
+ if (typeof orbipin !== "undefined" || c.fetch || c.system || Object.keys(c.state).length) throw Error("unexpected capability")
+ return {version:2,root:{type:"vstack",children:Array.from({length:20},()=>({type:"text",text:c.data.title + c.now + "x".repeat(120)}))}}
+}`
+	raw, err := isolatedFixture(t).RenderSurface(t.Context(), source, []byte(`{"title":"Title"}`), 12345)
+	if err != nil || len(raw) <= 2048 || !strings.Contains(string(raw), "Title12345") {
+		t.Fatalf("render output %d bytes: %v", len(raw), err)
+	}
+	if _, err := isolatedFixture(t).RenderSurface(t.Context(), `function render(){return orbipin.state.get("secret")}`, nil, 0); err == nil {
+		t.Fatal("host API available to render")
+	}
+	if _, err := NewIsolated(filepath.Join(t.TempDir(), "missing")).RenderSurface(t.Context(), source, nil, 0); !errors.Is(err, errUnavailable) {
+		t.Fatal("unexpected sandbox fallback", err)
+	}
+}

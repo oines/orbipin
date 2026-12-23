@@ -187,6 +187,7 @@ final class RequestInbox: ObservableObject {
     /// Re-fetch over the installation's management session. No notification
     /// field is used to perform a write, and a failure never replays a write.
     func respond(to decision: RequestNotificationDecision) async {
+        guard !ProcessInfo.processInfo.isiOSAppOnMac else { return }
         session.resumeAfterUnlock()
         guard session.isSignedIn, let deviceID = session.store.deviceId else { return }
         if session.management == nil { await session.refresh() }
@@ -276,7 +277,7 @@ final class RequestInbox: ObservableObject {
                           RequestNotifications.authorizedKinds.contains(type) else {
                         throw NativeOperationError.permissions
                     }
-                    return try await operations.executeLocal(type: type, params: fields)
+                    return try await operations.executeApprovedNotification(type: type, params: fields)
                 }
                 guard self.opened == item, UIApplication.shared.applicationState == .active else {
                     throw CancellationError()
@@ -365,7 +366,7 @@ struct RequestHost: ViewModifier {
     @Environment(\.scenePhase) private var phase
 
     private var activeDevice: String? {
-        guard [.phone, .pad].contains(UIDevice.current.userInterfaceIdiom), phase == .active,
+        guard !ProcessInfo.processInfo.isiOSAppOnMac, [.phone, .pad].contains(UIDevice.current.userInterfaceIdiom), phase == .active,
               session.isSignedIn, session.management != nil else { return nil }
         return session.store.deviceId
     }

@@ -1,6 +1,6 @@
 # Apple 平台能力核对
 
-下表记录平台能力和客户端采用的展示策略。模拟器验证范围与待真机验收项目分别列在文末。
+下表记录平台能力和客户端采用的展示策略。本机脚本只输出 View v2 小组件布局，其图片仅允许使用内置资源。实时活动和允许使用远程图片的卡片走独立的云端展示流程。模拟器验证范围与待真机验收项目分别列在文末。
 
 ## 交互（小组件 / 实时活动）
 
@@ -8,13 +8,13 @@
 
 | 结论 | 状态 |
 | --- | --- |
-| 小组件和 Live Activity 支持 `Button` / `Toggle`，无需启动 App 即可执行功能 | 文档已确认 |
+| 小组件和 Live Activity 支持 `Button` / `Toggle`，可在不打开 App 界面的情况下执行功能 | 文档已确认 |
 | 支持交互的小组件尺寸：`systemSmall`、`systemMedium`、`systemLarge`、`systemExtraLarge`、`systemExtraLargePortrait`；iPhone/iPad 上 `accessoryCircular`、`accessoryRectangular` | 文档已确认 |
 | Live Activity 可在展开态与锁屏态放置按钮或开关 | 文档已确认 |
 | 设备锁定时按钮/开关不可用，需认证解锁后才会执行 | 文档已确认 |
 | 小组件交互使用 `AppIntent`，默认在小组件扩展进程执行；Live Activity 交互使用 `LiveActivityIntent`，在 App 进程执行 | 文档已确认 |
 | `perform()` 返回后系统重载小组件 Timeline；按钮没有保持按下状态，开/关语义用 `Toggle` | 文档已确认 |
-| `Toggle` 乐观更新，需以服务端结果校正，并处理超时/失败 | 文档已确认 |
+| `Toggle` 乐观更新，需以本机状态或云端结果校正，并处理超时/失败 | 文档已确认 |
 | Mac 上点击 iPhone 小组件按钮会转发到 iPhone 执行，再同步 Timeline 回来，延迟更明显；`invalidatableContent(_:)` 用于等待态 | 文档已确认 |
 | 打开 App 应使用 `Link` / `widgetURL`，而非按钮 | 文档已确认 |
 | Controls（控制中心 / 锁屏 / Action button）同样基于 App Intents；本次版本不实现 | 文档已确认能力存在 |
@@ -83,7 +83,7 @@
 | 锁屏 accessory 尺寸：`accessoryCircular`、`accessoryRectangular`、`accessoryInline`（iPhone/iPad 锁屏；Watch 另有使用） | 文档 + SDK 已确认 |
 | WidgetKit 支持的 SwiftUI 视图包括 `Text`、`Image`、`Button`、`Toggle`、`Label`、`Link`、`HStack`/`VStack`/`ZStack`、`LazyVGrid`/`GridItem`、`Spacer`、`Divider`、图形（`Rectangle`/`RoundedRectangle`/`Circle`/`Capsule`/`Path`/`Shape`）、`GroupBox`、`GeometryReader`、`Canvas` 等；不能用 `UIViewRepresentable`/`NSViewRepresentable` 包装的 UIKit/AppKit 视图；不支持滚动列表与文本输入 | 文档已确认 |
 | 渲染模式：系统小组件支持 full-color / accented（主屏着色/清晰风格）；锁屏小组件为 vibrant（去饱和单色）渲染；Mac 桌面也使用 vibrant | 文档已确认 |
-| macOS **没有** WidgetKit `menuBar` family：macOS 菜单栏入口由 App 的 `MenuBarExtra` 提供；Live Activity 可由系统镜像到 Mac 菜单栏（使用系统从 compact/Lock Screen 生成的呈现，不是自定义 WidgetKit family） | SDK + Live Activities HIG 已确认 |
+| 系统可将 iPhone 的 Live Activity 镜像到 Mac 菜单栏，使用 compact 或锁屏布局。OrbiPin 只为旧文档保留 `menuBar` 布局的解码和离线预览。 | SDK + Live Activities HIG 已确认 |
 | 锁屏 accessory 小组件的 `accessoryCircular`/`accessoryRectangular` 在 iPhone/iPad 上支持交互；`accessoryInline` 仅支持单行 `Label`/`Text` 形态，不适配任意视图树 | 文档已确认 |
 
 ### Live Activity / 灵动岛
@@ -137,14 +137,14 @@
 | `lockScreen`（Live Activity） | 支持（LockScreen 需解锁） | 支持 | 仅缓存/占位 | 否 | 高度 >160pt 可能截断 |
 | `islandMinimal` / `islandCompactLeading` / `islandCompactTrailing` | 降级静态 | 降级静态 | 仅缓存/占位 | 是 | 适配 28pt 受限宽度；trailing 可空 |
 | 灵动岛展开四区域 | 支持 | 支持 | 仅缓存/占位 | 否 | 不可自定义背景；无展开区域时回退 Lock Screen |
-| `menuBar`（macOS MenuBarExtra） | 降级静态 | 降级静态 | 占位 | 是 | WidgetKit 无 menuBar family |
+| `menuBar`（兼容布局） | 静态 | 静态 | 占位 | 是 | 保留 View v2 解码与离线预览 |
 
 ## 平台与系统版本（待真机核对）
 
-- macOS 客户端提供菜单栏（`MenuBarExtra`）与桌面小组件（`OrbiPinMacWidgets`）。当前版本未在 Mac 上独立启动实时活动。
+- Apple 芯片 Mac 上使用 iOS/iPadOS App，可管理卡片和自动化。工程没有独立的 macOS App、Widget 扩展或菜单栏目标。通过连续互通显示的 iPhone 小组件由 iPhone 处理交互。
 - Live Activity 动画 ≤2 秒、Always-On 行为、`isDynamicIslandLimitedInWidth`（HIG 提及但当前 iPhoneOS 26.2 SDK swiftinterface 中未找到该环境值）等待真机/新 SDK 核对。
 - 工程包含 Apple 登录、App Groups 和推送相关的权益声明。开发团队的签名配置、实际投递、锁屏渲染与交互行为仍需真机验收。
-- **SDK 核对**：`WidgetKit` 的 `accessoryCircular` / `accessoryRectangular` / `accessoryInline` 标注为 `@available(macOS, unavailable)`，`systemExtraLarge` 标注为 `@available(iOS 15.0, macOS 14.0, visionOS 26.0)`；`AppIntents.LiveActivityIntent` 标注为 `@available(macOS, unavailable)`。因此 macOS Widget 扩展仅暴露四个系统尺寸，`LiveActivityIntent` 以 `#if os(iOS)` 隔离。`ActivityKit` 框架虽存在于 macOS SDK，但 `ActivityAttributes` / `Activity` 等类型均标注 `@available(macOS, unavailable)`。
+- **SDK 核对**：`WidgetKit` 的 `accessoryCircular` / `accessoryRectangular` / `accessoryInline` 标注为 `@available(macOS, unavailable)`，`systemExtraLarge` 标注为 `@available(iOS 15.0, macOS 14.0, visionOS 26.0)`；`AppIntents.LiveActivityIntent` 标注为 `@available(macOS, unavailable)`。`ActivityKit` 框架虽存在于 macOS SDK，但 `ActivityAttributes` / `Activity` 等类型均标注 `@available(macOS, unavailable)`。
 
 ## 模拟器验证记录（2026-12-17）
 
@@ -158,10 +158,11 @@
 
 ## 真机验收清单
 
-- [ ] iPhone 和 Mac 使用同一 Apple 账号登录后同步卡片，另一个账号看不到这些内容
+- [ ] 在 iPhone、iPad 及 Apple 芯片 Mac 上的 iOS/iPadOS App 使用同一 Apple 账号登录后同步卡片。另一个账号看不到这些内容
 - [ ] 退出或移除设备后，该设备的管理请求、小组件请求和旧连接均失效
 - [ ] 删除账号要求再次通过 Apple 验证，原有设备及 Agent 的访问凭据失效
-- [ ] 小组件按钮点击在解锁态触发 `AppIntent`，服务端收到动作并回传新状态
+- [ ] 自动化发布的小组件点击后提交动作，匹配触发器时可看到服务端回传的新状态
+- [ ] 断网后，词卡翻面和清单勾选由小组件扩展完成。核对在 App 中打开同一卡片时的进度，并检查其他设备上的进度保持独立
 - [ ] Toggle 乐观更新后，服务端失败/超时可回退显示
 - [ ] iPhone 小组件在 Mac 上交互的延迟与等待态（`invalidatableContent`）
 - [ ] Live Activity 推送启动 / 更新 / 结束，`content-state` 与 Swift 模型解码一致

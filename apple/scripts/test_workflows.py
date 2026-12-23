@@ -174,9 +174,9 @@ class WorkflowTests(unittest.TestCase):
         for content in (CI, deploy, preview):
             self.assertIn("cache: false", content)
 
-        # Apple checks use one Apple Silicon macos-26 runner and overlap simulator boot with macOS tests.
+        # Apple checks use one Apple Silicon macos-26 runner and overlap simulator boot with offline renderer tests.
         self.assertEqual(apple_checks.count("runs-on: macos-26"), 1)
-        self.assertLess(apple_checks.index("simctl bootstatus"), apple_checks.index("OrbiPinMac"))
+        self.assertLess(apple_checks.index("simctl bootstatus"), apple_checks.index("swift test"))
         self.assertIn("COMPILER_INDEX_STORE_ENABLE=NO", apple_checks)
 
         # Release uploads run on Apple Silicon; processing wait, beta and appstore run on Ubuntu.

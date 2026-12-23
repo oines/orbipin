@@ -23,12 +23,10 @@ struct DeviceSettings: View {
                         Label("manage.agents", systemImage: "person.crop.circle.badge.checkmark")
                     }
                 }
-                #if os(iOS)
                 NavigationLink { DevicePermissionsView() } label: {
                     Label("manage.permissions", systemImage: "hand.raised")
                 }
                 .accessibilityIdentifier("settings.permissions")
-                #endif
                 if let client = session.management {
                     NavigationLink { ManagedDevices(client: client, session: session) } label: {
                         Label("manage.devices", systemImage: "desktopcomputer")
@@ -38,11 +36,9 @@ struct DeviceSettings: View {
                     }
                 }
             }
-            #if os(iOS)
-            if session.management != nil, [.phone, .pad].contains(UIDevice.current.userInterfaceIdiom) {
+            if !ProcessInfo.processInfo.isiOSAppOnMac, session.management != nil, [.phone, .pad].contains(UIDevice.current.userInterfaceIdiom) {
                 RequestNotificationSettings()
             }
-            #endif
             Section {
                 Link(destination: OrbiPinClient.serviceURL.appending(path: "support")) {
                     Label("links.support", systemImage: "questionmark.circle")
@@ -69,9 +65,7 @@ struct DeviceSettings: View {
         .formStyle(.grouped)
         .disabled(busy)
         .navigationTitle("device.settings")
-        #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
-        #endif
         .confirmationDialog("account.signOutTitle", isPresented: $confirmingSignOut, titleVisibility: .visible) {
             Button("account.signOut", role: .destructive) { Task { await signOut() } }
             Button("common.cancel", role: .cancel) {}

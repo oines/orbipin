@@ -86,17 +86,13 @@ private struct CredentialEditor: View {
                 else {
                     TextField("credentials.name", text: $name)
                         .autocorrectionDisabled()
-                        #if os(iOS)
                         .textInputAutocapitalization(.never)
-                        #endif
                     if duplicate { Text("credentials.duplicate").foregroundStyle(.red) }
                     else if !name.isEmpty && !valid { Text("credentials.invalid").foregroundStyle(.red) }
                 }
                 SecureField("credentials.value", text: $value)
                     .autocorrectionDisabled()
-                    #if os(iOS)
                     .textInputAutocapitalization(.never)
-                    #endif
                 Button {
                     Task { await save() }
                 } label: {

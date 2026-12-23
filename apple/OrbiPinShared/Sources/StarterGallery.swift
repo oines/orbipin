@@ -6,6 +6,7 @@ import SwiftUI
 /// Only an explicit Add from a signed-in device writes to the library.
 struct StarterGallery: View {
     let session: DeviceSession?
+    var onSignIn: ((StarterCard) -> Void)? = nil
     var onOpen: ((String) -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     @Environment(\.locale) private var locale
@@ -20,7 +21,7 @@ struct StarterGallery: View {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 310), spacing: 16)], spacing: 16) {
                     ForEach(StarterCard.Kind.allCases, id: \.self) { kind in
                         StarterTile(example: StarterCard(id: kind, language: language),
-                                    session: session, adding: $adding, open: open)
+                                    session: session, adding: $adding, open: open, onSignIn: onSignIn)
                     }
                 }
                 .id(locale.identifier)
@@ -31,9 +32,7 @@ struct StarterGallery: View {
             }
             .background(AppStyle.canvas)
             .navigationTitle(Text("title", tableName: "Starters"))
-            #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
-            #endif
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("common.done") { dismiss() }.disabled(adding != nil)
@@ -47,12 +46,8 @@ struct StarterGallery: View {
             guard let adding, let session else { return }
             await install(StarterCard(id: adding, language: language), in: session)
         }
-        #if os(macOS)
-        .frame(width: 456, height: 590)
-        #else
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
-        #endif
     }
 
     private func open(_ id: String) {
@@ -63,37 +58,37 @@ struct StarterGallery: View {
     @MainActor
     private func install(_ example: StarterCard, in session: DeviceSession) async {
         defer { adding = nil }
-        guard let client = session.management, let device = session.store.deviceId else { return }
-        var current: Bool { !Task.isCancelled && session.store.deviceId == device && session.management != nil }
-        do {
-            let surface = try await client.installStarter(example)
-            guard current else { return }
-            if !session.cards.contains(where: { $0.matches(surface.id) }) { await session.refresh() }
-            guard current else { return }
-            if let card = session.cards.first(where: { $0.matches(surface.id) }) {
-                open(card.id)
-            } else {
-                message = String(localized: "sync.interrupted")
-            }
-        } catch {
-            guard current else { return }
-            if case OrbiPinError.server(409, "duplicate_key", _) = error {
-                await session.refresh()
-                guard current else { return }
-                if let card = example.existing(in: session.cards) {
-                    open(card.id)
-                    return
-                }
-            }
-            message = ManagementMessage.text(error)
-        }
+        do { open(try await example.install(in: session)) }
+        catch is CancellationError { return }
+        catch { message = ManagementMessage.text(error) }
     }
 }
 
-private extension StarterCard {
-    func existing(in cards: [Card]) -> Card? {
+extension StarterCard {
+    fileprivate func existing(in cards: [Card]) -> Card? {
         cards.first {
-            $0.primary.key == key && $0.primary.localWidget != nil && $0.primary.programId == nil
+            $0.primary.key == key && $0.primary.script != nil && $0.primary.programId == nil
+        }
+    }
+
+    @MainActor
+    func install(in session: DeviceSession) async throws -> String {
+        guard let client = session.management, let device = session.store.deviceId else {
+            throw OrbiPinError.missingCredentials
+        }
+        var current: Bool { !Task.isCancelled && session.store.deviceId == device && session.management != nil }
+        if let card = existing(in: session.cards) { return card.id }
+        do {
+            let surface = try await client.installStarter(self)
+            guard current else { throw CancellationError() }
+            session.acceptInstalledSurface(surface)
+            return surface.cardIdentity
+        } catch OrbiPinError.server(409, "duplicate_key", let message) {
+            guard current else { throw CancellationError() }
+            await session.refresh()
+            guard current else { throw CancellationError() }
+            if let card = existing(in: session.cards) { return card.id }
+            throw OrbiPinError.server(status: 409, code: "duplicate_key", message: message)
         }
     }
 }
@@ -105,13 +100,14 @@ private struct StarterTile: View {
     let session: DeviceSession?
     @Binding var adding: StarterCard.Kind?
     let open: (String) -> Void
+    let onSignIn: ((StarterCard) -> Void)?
+    @State private var sample: Surface?
     @State private var state: WidgetRuntime.State = [:]
     @State private var running = false
     @State private var problem: String?
 
     var body: some View {
         let card = example.card
-        let sample = WidgetRuntime.rendered(card.primary, state: state, variant: .widgetMedium)
         VStack(alignment: .leading, spacing: 10) {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 12) {
@@ -124,10 +120,23 @@ private struct StarterTile: View {
                     actions
                 }
             }
-            OrbiPinView(document: sample.view, variant: .widgetMedium, surfaceId: sample.id,
-                        interaction: interaction(card.primary), context: .app)
-                .frame(maxWidth: .infinity, minHeight: 94, alignment: .leading)
-                .disabled(running)
+            if let sample {
+                OrbiPinView(document: sample.view, variant: .widgetMedium, surfaceId: sample.id,
+                            interaction: interaction(card.primary), context: .app)
+                    .frame(maxWidth: .infinity, minHeight: 94, alignment: .leading)
+                    .disabled(running)
+            } else {
+                ProgressView().frame(maxWidth: .infinity, minHeight: 94)
+            }
+        }
+        .task {
+            if sample == nil { await render(card.primary, state: state) }
+        }
+        .task(id: sample?.view.countdownDeadline) {
+            guard let deadline = sample?.view.countdownDeadline else { return }
+            do { try await Task.sleep(for: .seconds(max(0, deadline.timeIntervalSinceNow) + 0.1)) }
+            catch { return }
+            if !running { await render(card.primary, state: state) }
         }
         .padding(.horizontal, 18)
         .padding(.top, 8)
@@ -150,11 +159,11 @@ private struct StarterTile: View {
     private var actions: some View {
         HStack(spacing: 14) {
             NavigationLink {
-                CardPreview(card: example.card, previewState: state)
+                ScrollView { CardStage(card: example.card, trial: sample).padding() }
+                    .background(AppStyle.canvas)
+                    .navigationTitle(Text(verbatim: example.title))
                     .safeAreaInset(edge: .bottom) {
-                        if let session {
-                            installButton(session).controlSize(.large).padding(.bottom)
-                        }
+                        addButton.controlSize(.large).padding(.bottom)
                     }
             } label: {
                 Text("preview", tableName: "Starters")
@@ -165,12 +174,22 @@ private struct StarterTile: View {
             .buttonStyle(.borderless)
             .accessibilityValue(Text(verbatim: example.title))
             .accessibilityIdentifier("example." + example.id.rawValue)
-            if let session { installButton(session) }
+            addButton
         }
     }
 
-    private func installButton(_ session: DeviceSession) -> some View {
-        StarterAction(session: session, example: example, adding: $adding, open: open)
+    @ViewBuilder private var addButton: some View {
+        if let session {
+            StarterAction(session: session, example: example, adding: $adding, open: open)
+        } else if let onSignIn {
+            Button { onSignIn(example) } label: {
+                Text("login", tableName: "Starters").fontWeight(.semibold)
+            }
+            .buttonStyle(.borderedProminent)
+            .buttonBorderShape(.capsule)
+            .accessibilityValue(Text(verbatim: example.title))
+            .accessibilityIdentifier("example.login." + example.id.rawValue)
+        }
     }
 
     private func interaction(_ surface: Surface) -> OrbiPinInteraction {
@@ -204,10 +223,30 @@ private struct StarterTile: View {
         Task { @MainActor in
             defer { running = false }
             do {
-                state = try await WidgetRuntime.simulate(surface, action: action, params: params, state: state)
+                let next = try await Task.detached { [state] in
+                    try WidgetRuntime.trial(surface, action: action, params: params, state: state)
+                }.value
+                var fresh = surface
+                fresh.view = next.view
+                state = next.state
+                sample = fresh
             } catch {
                 problem = String(localized: "unavailable", table: "Starters")
             }
+        }
+    }
+
+    @MainActor
+    private func render(_ surface: Surface, state next: WidgetRuntime.State) async {
+        do {
+            let view = try await Task.detached { try WidgetRuntime.render(surface, state: next) }.value
+            guard !Task.isCancelled else { return }
+            var fresh = surface
+            fresh.view = view
+            state = next
+            sample = fresh
+        } catch {
+            problem = String(localized: "unavailable", table: "Starters")
         }
     }
 }

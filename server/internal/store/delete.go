@@ -84,9 +84,6 @@ func (s *Store) DeleteProgram(id string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	if err := tx.unlinkWidgets(id); err != nil {
-		return 0, err
-	}
 	// Keep only an opaque job counter until the hourly quota window closes.
 	for _, q := range []string{
 		"UPDATE notification_outbox SET due=NULL,title='',body='',tap_url='',tap_trigger='',tap_params='',tap_state='',device_id=NULL,route_hash='',key_hash='',version_id='' WHERE program_id=?",
@@ -189,32 +186,4 @@ func (tx *transaction) clearRetired(id string) error {
 		return err
 	}
 	return nil
-}
-
-func (tx *transaction) unlinkWidgets(id string) error {
-	rows, err := tx.Query("SELECT " + surfaceCols + " FROM surfaces WHERE local_widget<>'' AND status='active'")
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	var changes []SurfaceChange
-	for rows.Next() {
-		sf, e := scanSurface(rows)
-		if e != nil {
-			return e
-		}
-		if sf.LocalWidget != nil && sf.LocalWidget.AutomationID == id {
-			sf.LocalWidget.AutomationID = ""
-			sf.Version++
-			sf.UpdatedAt = model.FormatMs(model.NowMs())
-			changes = append(changes, SurfaceChange{Surface: *sf, PreviousVersion: sf.Version - 1})
-		}
-	}
-	if err = rows.Err(); err != nil {
-		return err
-	}
-	if err = rows.Close(); err != nil {
-		return err
-	}
-	return ApplySurfaces(tx, changes)
 }

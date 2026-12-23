@@ -25,6 +25,12 @@ func TestWorkerFixture(t *testing.T) {
 		return
 	}
 	mode := os.Getenv("ORBIPIN_TEST_MODE")
+	if base, first := strings.CutPrefix(mode, "first-"); first {
+		mode = ""
+		if id == "1" {
+			mode = base
+		}
+	}
 	if mode == "hang-at-start" {
 		io.Copy(io.Discard, os.Stdin)
 		os.Exit(2)
@@ -66,6 +72,11 @@ type fixture struct {
 
 func start(t *testing.T, mode string, startup, execution time.Duration) *fixture {
 	t.Helper()
+	return startWithGroups(t, mode, startup, execution, nil)
+}
+
+func startWithGroups(t *testing.T, mode string, startup, execution time.Duration, groups func() (slotGroup, error)) *fixture {
+	t.Helper()
 	// t.TempDir() can exceed the Unix socket path limit on macOS.
 	dir, err := os.MkdirTemp("", "op-")
 	if err != nil {
@@ -80,6 +91,7 @@ func start(t *testing.T, mode string, startup, execution time.Duration) *fixture
 	f := &fixture{addr: l.Addr(), cancel: cancel, done: make(chan struct{})}
 	var mu sync.Mutex
 	s := supervisor{
+		newGroup: groups,
 		command: func(ctx context.Context) *exec.Cmd {
 			mu.Lock()
 			defer mu.Unlock()

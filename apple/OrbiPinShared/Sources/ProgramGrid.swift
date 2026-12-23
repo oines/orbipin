@@ -43,9 +43,7 @@ struct WidgetOrderList: View {
                 order.save(arranged)
             }
         }
-        #if os(iOS)
         .environment(\.editMode, .constant(.active))
-        #endif
         .navigationTitle("widgets.sort")
     }
 }
@@ -91,14 +89,9 @@ extension Card {
                         ? "square.grid.2x2" : "waveform.path.ecg")
     }
 
-    var linkedAutomationID: String? { primary.localWidget?.automationId ?? primary.programId }
-
     var editPrompt: String {
         if let program = primary.programId {
             return previewText("edit.output \(id) \(program)")
-        }
-        if primary.localWidget != nil {
-            return previewText("edit.local \(primary.id)")
         }
         return previewText("edit.prompt \(primary.id)")
     }
@@ -108,39 +101,48 @@ private struct WidgetTile: View {
     let card: Card
     let session: DeviceSession
     let open: () -> Void
-    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var confirmingDelete = false
+    @State private var deleting = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .top, spacing: 4) {
-                Button(action: open) {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Image(systemName: card.widgetSymbol).foregroundStyle(AppStyle.brand)
-                            .dynamicTypeSize(...DynamicTypeSize.xxxLarge).accessibilityHidden(true)
-                        Text(verbatim: card.title).font(.headline).multilineTextAlignment(.leading)
-                        if !typeSize.isAccessibilitySize {
-                            Image(systemName: "chevron.forward").font(.caption.bold())
-                                .foregroundStyle(.tertiary).accessibilityHidden(true)
-                        }
-                        Spacer(minLength: 0)
-                    }
-                    .frame(minHeight: 44).contentShape(Rectangle())
+            Button(action: open) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Image(systemName: card.widgetSymbol).foregroundStyle(AppStyle.brand)
+                        .dynamicTypeSize(...DynamicTypeSize.xxxLarge).accessibilityHidden(true)
+                    Text(verbatim: card.title).font(.headline).multilineTextAlignment(.leading)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.forward").font(.caption.bold())
+                        .foregroundStyle(.tertiary).accessibilityHidden(true)
                 }
-                .buttonStyle(.plain)
-                WidgetMenu(card: card, session: session)
+                .frame(minHeight: 44).contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("widget.open." + card.id)
             if card.paused {
                 Label(card.primary.programDisabled == true ? previewText("program.disabled")
                       : String(localized: "card.paused"), systemImage: "pause.circle")
                     .font(.subheadline).foregroundStyle(.secondary)
             } else {
-                InteractiveContent(card: card, session: session, onOpen: open)
-                    .id(card.primary.id)
-                    .modifier(WidgetContentFit())
+                ResolvedSurface(surface: card.primary) { surface in
+                    InteractiveContent(card: card, surface: surface, session: session, onOpen: open)
+                }
+                .id(card.primary.id)
+                .modifier(WidgetContentFit())
             }
         }
-        .padding(.leading, 16).padding(.trailing, 12).padding(.top, 6).padding(.bottom, 16)
+        .padding(.horizontal, 16).padding(.top, 6).padding(.bottom, 16)
         .background(AppStyle.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .contextMenu {
+            Button(action: open) { Label("widgets.open", systemImage: "rectangle.on.rectangle") }
+            Button(role: .destructive) { confirmingDelete = true } label: {
+                Label(previewText("delete"), systemImage: "trash")
+            }
+            .accessibilityIdentifier("widget.delete." + card.id)
+        }
+        .disabled(deleting)
+        .modifier(WidgetDeletion(card: card, session: session, confirming: $confirmingDelete, deleting: $deleting))
     }
 }
 
