@@ -15,7 +15,7 @@
 | Caddy | 在回环地址接收隧道请求，限制请求体大小并反向代理 HTTP 和 WebSocket |
 | nftables | 限制 IPv4 和 IPv6 对源站 Web、API 和隧道监控端口的直接访问 |
 
-APNs 客户端使用 Go 标准库处理 HTTP/2、TLS 和签名。脚本通过宿主执行受[出站策略](../server/internal/core/egress.go)限制的网络请求。
+APNs 客户端使用 Go 标准库处理 HTTP/2、TLS 和签名。云端自动化通过宿主执行受[出站策略](../server/internal/core/egress.go)限制的网络请求。
 
 本地开发工具 `orbipin-local` 还使用 `modernc.org/sqlite`、`github.com/boombuler/barcode` 和 `github.com/mattn/go-isatty`。托管版[发布包](../deploy/build.sh)不包含该命令。
 
@@ -27,4 +27,4 @@ AuthenticationServices 提供 Apple 登录，Security 提供钥匙串存储。Sw
 
 ## 本地脚本引擎
 
-[QuickJS-NG v0.18.0](../apple/WidgetEngine/README.md) 编译进 Apple 客户端，只使用解释器，不启用系统模块。来源、校验值和许可声明保留在仓库与客户端资源内。
+[QuickJS-NG v0.18.0](../apple/WidgetEngine/README.md) 编译进 Apple 客户端，只使用解释器，不启用系统模块。来源、校验值和许可声明随源码保留。设备执行脚本与服务端的 moejs 共用[同步调用约定](../server/internal/surfacejs/invoke.js)。

@@ -47,17 +47,15 @@ func (s *Server) capabilities(w http.ResponseWriter, r *http.Request, a *authInf
 	}
 	group := r.PathValue("group")
 	ops := map[string]any{}
-	hasRemote := false
-	for name, spec := range model.SystemCapabilities {
+	for name, spec := range model.DeviceOperations {
 		if group != "" && group != spec.Group {
 			continue
 		}
-		hasRemote = hasRemote || spec.Remote
-		available := spec.Remote && slices.Contains(kinds, name)
+		available := slices.Contains(kinds, name)
 		if group == "" {
 			ops[name] = map[string]any{"available": available, "reference": "/capabilities/" + spec.Group,
-				"local": spec.Local, "remote": spec.Remote, "foreground": spec.Foreground,
-				"permission": spec.Permission, "minIOS": spec.MinIOS, "unavailable": spec.Unavailable}
+				"remote": spec.Remote, "foreground": spec.Foreground,
+				"permission": spec.Permission, "minIOS": spec.MinIOS}
 			continue
 		}
 		ops[name] = struct {
@@ -70,9 +68,7 @@ func (s *Server) capabilities(w http.ResponseWriter, r *http.Request, a *authInf
 		return
 	}
 	out := map[string]any{"version": 1, "operations": ops}
-	if group != "" && !hasRemote {
-		out["usage"] = "Local only. Use supported operations in response to a user interaction. Check requirements per operation. Remote requests are unavailable."
-	} else if group != "" {
+	if group != "" {
 		out["request"] = "POST /requests with a unique key, type, reason and params. For batchable operations use items (1..100 parameter objects) instead of params. Timestamps must include an offset. Results are in result.data."
 		out["example"] = requestExamples[group]
 	}
@@ -124,7 +120,10 @@ func (h *Hosted) agentRequest(s *Server, w http.ResponseWriter, r *http.Request,
 			s.svc.RequestsChanged()
 		}
 	} else {
-		req, err = st.GetRequest(a.TokenID, id)
+		req, err = h.readAgentRequest(r, st, a, id)
+		if r.Context().Err() != nil {
+			return
+		}
 	}
 	if err != nil {
 		s.requestError(w, err)

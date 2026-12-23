@@ -107,7 +107,7 @@ func nextCronRun(config map[string]any, nowMs int64) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	next := schedule.Next(time.UnixMilli(nowMs))
+	next := schedule.Next(time.UnixMilli(nowMs).UTC())
 	if next.IsZero() || next.UnixMilli() <= nowMs {
 		return 0, errors.New("cron expression never fires")
 	}

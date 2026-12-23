@@ -35,7 +35,7 @@
 "copied" = "已复制";
 "delete" = "删除自动化";
 "delete.title" = "删除这个自动化？";
-"delete.note" = "此自动化发布的内容将被删除，通知会停止。独立关联的小组件会保留。";
+"delete.note" = "此自动化发布的内容将被删除，通知会停止。";
 "permissions" = "自动化声明";
 "permissions.state" = "读写自动化数据";
 "permissions.cards" = "发布小组件或实时活动";
@@ -87,5 +87,5 @@
 "linked" = "关联自动化";
 "empty" = "还没有自动化";
 "add" = "添加自动化";
-"create.prompt" = "请用 OrbiPin 帮我创建一条自动化。我的需求是……";
+"create.prompt" = "请用 OrbiPin 帮我创建一条自动化。如果需要展示小组件，请先给我看预览。我的需求是……";
 "permissions.secrets" = "申请的凭据";

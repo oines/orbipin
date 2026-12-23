@@ -9,9 +9,7 @@ on:
       - '.github/workflows/apple-checks.yml'
       - 'apple/**'
       - 'protocol/**'
-      - 'skills/ui.js'
-      - 'skills/widget.js'
-      - 'server/internal/model/SystemCapabilities.json'
+      - 'server/internal/surfacejs/invoke.js'
       - '!apple/scripts/**'
       - '!apple/store/**'
       - '!apple/**/*.md'
@@ -24,7 +22,6 @@ permissions:
 jobs:
   test:
     # Use one Apple Silicon macos-26 runner (Xcode 26 SDK) to avoid competing for two arm64 slots.
-    # Boot the iOS simulator in the background while macOS tests compile and run first.
     runs-on: macos-26
     timeout-minutes: 25
     concurrency:
@@ -39,7 +36,7 @@ jobs:
           persist-credentials: false
       - name: Generate the Xcode project
         run: bash ci/generate.sh
-      - name: Run macOS tests while booting the iPhone simulator, then run iOS tests
+      - name: Test the offline renderer and iOS application
         run: |
           set -euo pipefail
           udid=$(xcrun simctl list devices available -j | python3 -c '
@@ -51,15 +48,10 @@ jobs:
           if not choices:
               sys.exit("No iPhone simulator is installed")
           print(max(choices)[1])')
-          # Overlap iOS Simulator cold boot (~1m20s) with macOS build + unit tests (~1m20s).
           xcrun simctl bootstatus "$udid" -b >/dev/null 2>&1 &
           boot_pid=$!
           trap 'kill "$boot_pid" >/dev/null 2>&1 || true; xcrun simctl shutdown "$udid" >/dev/null 2>&1 || true' EXIT
-          xcodebuild -quiet -project OrbiPin.xcodeproj -scheme OrbiPinMac \
-            -destination 'platform=macOS' \
-            -derivedDataPath "$RUNNER_TEMP/dd-mac" \
-            COMPILER_INDEX_STORE_ENABLE=NO ONLY_ACTIVE_ARCH=YES \
-            test CODE_SIGNING_ALLOWED=NO
+          swift test
           wait "$boot_pid"
           xcodebuild -quiet -project OrbiPin.xcodeproj -scheme OrbiPin \
             -destination "platform=iOS Simulator,id=$udid" \

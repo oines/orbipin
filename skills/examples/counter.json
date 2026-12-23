@@ -1,8 +1,7 @@
 {
-  "key": "count",
-  "title": "Daily count",
-  "symbol": "plus.circle",
-  "data": {"label": "Today"},
-  "detail": true,
-  "source": "function render(ctx) { if (['inline','circular','rectangular','menuBar'].includes(ctx.family)) return Text(ctx.state.count ?? 0).font(15); return VStack([Text(ctx.data.label).color('secondary'), Text(ctx.state.count ?? 0).font(34).bold().contentTransition('numeric'), HStack([Button('+1').action('add'), ctx.family === 'detail' && Button('Reset').action('reset')])]).gap(8) }\nfunction onAction(ctx) { if (ctx.action === 'add') ctx.state.count = (ctx.state.count ?? 0) + 1; if (ctx.action === 'reset') ctx.state.count = 0 }"
+  "key": "daily-counter",
+  "title": "Counter",
+  "cardSymbol": "plusminus.circle",
+  "data": {"label": "Books read"},
+  "script": "function render(ctx) {\n  const count = {type:'text', text:String(ctx.state.count ?? 0), style:'largeTitle', design:'rounded'}\n  const add = {type:'button', label:'+1', actionId:'add', style:'primary'}\n  const reset = {type:'button', label:'Reset', actionId:'reset'}\n  return {version:2, root:{type:'vstack', gap:8, children:[{type:'text', text:ctx.data.label}, count, {type:'hstack', gap:8, children:[add, reset]}]}, variants:{widgetSmall:{type:'vstack', gap:8, children:[count,add]}, lockScreenInline:{type:'text',text:count.text}}}\n}\nfunction onAction(ctx) {\n  if (ctx.action === 'add') ctx.state.count = (ctx.state.count ?? 0) + 1\n  if (ctx.action === 'reset') ctx.state.count = 0\n}"
 }

@@ -33,7 +33,3 @@ orbipin.log("message", { any: "json" });
 ```
 
 JS can read its staged state and views. They commit together on success. An exception discards both, while diagnostic logs remain. A failed job can retry up to three attempts in total. Once an external write may have been sent, automatic retry stops. Verify the upstream outcome before retrying manually.
-
-## Update data for an experimental local JavaScript widget
-
-Only for an existing or explicitly chosen [experimental local widget](widgets.md), link the automation ID in its definition. Give the automation surface write permission. Then use `orbipin.widget.update("words", {words: items})` inside the exported run function. The argument must be an object. The return value contains just the widget id and version. The write participates in the same commit as state. It cannot replace the user's widget code, read interaction state or change the widget's capabilities. For fixture-based testing, include the matching widget in the offline preview fixture.

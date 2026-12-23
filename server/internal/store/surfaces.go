@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strings"
 
 	"github.com/orbipin/orbipin/server/internal/model"
 )
@@ -13,6 +14,16 @@ var (
 )
 
 const surfaceCols = `id, program_id, key, title, presentations, view, status, version, created_at, updated_at, ended_at, expires_at, card_id, card_key, card_title, card_symbol, cycle, local_widget`
+
+// Reuse the existing column without migrating or executing a legacy
+// definition. Only a tagged record opts into the pure v2 script runtime.
+const scriptFormat = "surface-script-v2"
+
+type storedScript struct {
+	Format string          `json:"format"`
+	Script string          `json:"script"`
+	Data   json.RawMessage `json:"data"`
+}
 
 func scanSurface(row rowScanner) (*model.Surface, error) {
 	var sf model.Surface
@@ -35,8 +46,14 @@ func scanSurface(row rowScanner) (*model.Surface, error) {
 	}
 	sf.View = json.RawMessage(viewJSON)
 	if local != "" {
-		if err := json.Unmarshal([]byte(local), &sf.LocalWidget); err != nil {
+		var script storedScript
+		if err := json.Unmarshal([]byte(local), &script); err != nil {
 			return nil, err
+		}
+		if script.Format == scriptFormat {
+			sf.Script, sf.Data = script.Script, script.Data
+		} else {
+			sf.LegacyWidget = true
 		}
 	}
 	sf.CreatedAt = model.FormatMs(created.Int64)
@@ -265,12 +282,22 @@ func (tx *transaction) writeSurfaces(changes []SurfaceChange) error {
 	for _, change := range changes {
 		sf := change.Surface
 		var local string
-		if sf.LocalWidget != nil {
-			blob, err := json.Marshal(sf.LocalWidget)
-			if err != nil {
+		if sf.LegacyWidget {
+			return ErrSurfaceConflict
+		}
+		if sf.Script != "" {
+			if sf.ProgramID != nil || len(sf.Presentations) != 1 || sf.Presentations[0] != "widget" {
+				return ErrSurfaceConflict
+			}
+			// Escaping every '&' in an input URL could push a valid document
+			// over its byte limit the next time the script is edited.
+			var blob strings.Builder
+			encoder := json.NewEncoder(&blob)
+			encoder.SetEscapeHTML(false)
+			if err := encoder.Encode(storedScript{Format: scriptFormat, Script: sf.Script, Data: sf.Data}); err != nil {
 				return err
 			}
-			local = string(blob)
+			local = blob.String()
 		}
 		pres, err := json.Marshal(sf.Presentations)
 		if err != nil {

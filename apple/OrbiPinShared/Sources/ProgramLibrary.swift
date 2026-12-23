@@ -3,17 +3,15 @@ import OrbiPinUI
 import SwiftUI
 
 enum LibraryRoute: Hashable {
-    case settings, automations, clocks, sort
-    case program(String), card(String), manage(String)
+    case settings, automations, clocks, sort, agents
+    case program(String), card(String)
 }
 
 struct ProgramLibrary: View {
     @ObservedObject var session: DeviceSession
     let disconnect: () async -> Void
     @Binding var pendingSurfaceID: String?
-    #if os(iOS)
     @EnvironmentObject private var requests: RequestInbox
-    #endif
 
     @StateObject private var catalog = AutomationRequest<[AutomationProgram]>()
     @State private var path: [LibraryRoute] = []
@@ -21,25 +19,45 @@ struct ProgramLibrary: View {
     @State private var browsing = false
     @State private var creating = false
     @State private var selectedExample: String?
-    @State private var enrollmentRevision = 0
+    @State private var agentConnection: AgentConnection = .none
+    @State private var awaitingFirstCard = false
+    @State private var suggestedCard: String?
+    @Environment(\.scenePhase) private var phase
+
+    private var showAutomations: Bool {
+        session.management != nil && (!session.cards.isEmpty || catalog.value?.isEmpty == false || catalog.loadError != nil)
+    }
 
     private var interrupted: Bool {
         session.syncFailed || session.connection == .waiting || catalog.loadError != nil
+    }
+
+    private var checkingAgents: Bool {
+        phase == .active && session.management != nil && session.cards.isEmpty &&
+            path.isEmpty && !enrolling && !browsing && !creating
     }
 
     var body: some View {
         NavigationStack(path: $path) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    #if os(iOS)
                     Text(verbatim: "OrbiPin").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
-                    #endif
                     if interrupted { warning }
-                    #if os(iOS)
                     RequestQueue()
-                    #endif
-                    shortcuts
-                    library
+                    if let suggestedCard, let card = session.cards.first(where: { $0.id == suggestedCard }) {
+                        Button {
+                            openCard(card.id)
+                        } label: {
+                            Label("widgets.new \(card.title)", systemImage: "checkmark.circle")
+                        }
+                    }
+                    if session.cards.isEmpty && !showAutomations {
+                        library
+                        shortcuts
+                    } else {
+                        shortcuts
+                        library
+                    }
                 }
                 .padding(.horizontal, 18)
                 .padding(.top, 12)
@@ -48,11 +66,7 @@ struct ProgramLibrary: View {
                 .frame(maxWidth: .infinity)
             }
             .background(AppStyle.canvas)
-            #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
-            #else
-            .navigationTitle(Text(verbatim: "OrbiPin"))
-            #endif
             .toolbar {
                 ToolbarItemGroup(placement: .primaryAction) {
                     Button { path.append(.settings) } label: {
@@ -67,11 +81,48 @@ struct ProgramLibrary: View {
         }
         .environmentObject(session)
         .tint(AppStyle.brand)
-        .task { await loadPrograms() }
-        .onAppear { openPendingSurface() }
-        .onChange(of: pendingSurfaceID) { _, _ in openPendingSurface() }
-        .onChange(of: session.cards) { _, _ in openPendingSurface() }
-        .onChange(of: session.lastSyncAt) { _, _ in openPendingSurface() }
+        .task(id: checkingAgents) {
+            guard checkingAgents, let client = session.management else { return }
+            repeat {
+                guard let agents = try? await client.agents(), !Task.isCancelled else { return }
+                agentConnection = AgentConnection(agents)
+                if agentConnection != .pending { return }
+                do { try await Task.sleep(for: .seconds(10)) } catch { return }
+            } while !Task.isCancelled
+        }
+        .task(id: session.management != nil) {
+            if session.management != nil {
+                await loadPrograms()
+            } else {
+                path.removeAll { route in
+                    switch route {
+                    case .automations, .program, .agents: true
+                    default: false
+                    }
+                }
+            }
+        }
+        .task(id: pendingSurfaceID) {
+            guard let target = pendingSurfaceID else { return }
+            openPendingSurface()
+            guard pendingSurfaceID == target else { return }
+            // A previous session's timestamp doesn't prove the link is stale.
+            await session.refresh()
+            guard !Task.isCancelled, pendingSurfaceID == target else { return }
+            openPendingSurface()
+            if pendingSurfaceID == target && !session.syncFailed { pendingSurfaceID = nil }
+        }
+        .onChange(of: session.cards) { previous, current in
+            if pendingSurfaceID != nil { openPendingSurface(); return }
+            guard awaitingFirstCard, previous.isEmpty, let first = current.first else { return }
+            awaitingFirstCard = false
+            guard !browsing, selectedExample == nil else { return }
+            if path.isEmpty, !enrolling, !creating, phase == .active, requests.opened == nil {
+                openCard(first.id)
+            } else {
+                suggestedCard = first.id
+            }
+        }
         .onChange(of: session.connection) { _, status in
             if status == .connected { Task { await loadPrograms() } }
         }
@@ -79,9 +130,9 @@ struct ProgramLibrary: View {
             Task { await loadPrograms() }
         }
         .sheet(isPresented: $browsing, onDismiss: openExample) {
-            StarterGallery(session: session.management == nil ? nil : session) { selectedExample = $0 }
+            StarterGallery(session: session.management == nil ? nil : session, onOpen: { selectedExample = $0 })
         }
-        .sheet(isPresented: $enrolling, onDismiss: { enrollmentRevision += 1 }) {
+        .sheet(isPresented: $enrolling) {
             if let client = session.management { AgentEnrollment(client: client) }
         }
         .sheet(isPresented: $creating) {
@@ -93,11 +144,13 @@ struct ProgramLibrary: View {
         switch route {
         case .settings:
             DeviceSettings(session: session, disconnect: disconnect)
+        case .agents:
+            if let client = session.management { AgentAccessView(client: client) }
         case .automations:
             if let client = session.management { AutomationLibrary(client: client, catalog: catalog) }
         case .clocks:
-            #if os(iOS) && canImport(AlarmKit)
-            if #available(iOS 26, *) { ClockLibrary() }
+            #if canImport(AlarmKit)
+            if #available(iOS 26, *), !ProcessInfo.processInfo.isiOSAppOnMac { ClockLibrary() }
             #else
             EmptyView()
             #endif
@@ -106,21 +159,19 @@ struct ProgramLibrary: View {
         case .program(let id):
             if let client = session.management { AutomationDetail(client: client, programID: id) }
         case .card(let id):
-            CardDetail(session: session, id: id)
-        case .manage(let id):
-            WidgetManagement(session: session, id: id, programs: catalog.value ?? [])
+            CardPage(session: session, id: id, programs: catalog.value ?? [])
         }
     }
 
     private var shortcuts: some View {
         VStack(spacing: 0) {
-            if session.management != nil {
+            if showAutomations {
                 shortcut(.automations, automationText("list.title"), "bolt.fill", .orange, catalog.value?.count)
                     .accessibilityIdentifier("home.automations")
             }
-            #if os(iOS) && canImport(AlarmKit)
-            if #available(iOS 26, *) {
-                if session.management != nil { Divider().padding(.leading, 58) }
+            #if canImport(AlarmKit)
+            if #available(iOS 26, *), !ProcessInfo.processInfo.isiOSAppOnMac {
+                if showAutomations { Divider().padding(.leading, 58) }
                 shortcut(.clocks, String(localized: "title", table: "Clocks"), "alarm.fill", .indigo)
                     .accessibilityIdentifier("home.clock")
             }
@@ -152,26 +203,37 @@ struct ProgramLibrary: View {
     @ViewBuilder private var library: some View {
         let cards = session.cards
         if !cards.isEmpty {
-            WidgetGrid(session: session) { path.append(.card($0)) }
+            WidgetGrid(session: session, open: openCard)
         } else if !interrupted {
             if session.lastSyncAt == nil {
                 ProgressView().padding(.top, 70).frame(maxWidth: .infinity)
             } else {
-                FirstWidget(client: session.management, enroll: { enrolling = true },
+                FirstWidget(connection: session.management == nil ? nil : agentConnection, enroll: { enrolling = true },
                             create: { creating = true }, browse: { browsing = true })
-                    .id(enrollmentRevision)
+                    .task(id: session.management != nil) { awaitingFirstCard = session.management != nil }
             }
         }
     }
 
     private var addMenu: some View {
         Menu {
-            Button { creating = true } label: { Label("agent.create", systemImage: "text.bubble") }
+            if !session.cards.isEmpty || agentConnection == .connected {
+                Button { creating = true } label: { Label("agent.create", systemImage: "text.bubble") }
+            }
+            if !showAutomations {
+                Button { path.append(.automations) } label: {
+                    Label(automationText("add"), systemImage: "bolt")
+                }
+            }
             Button { browsing = true } label: {
                 Label { Text("title", tableName: "Starters") } icon: { Image(systemName: "square.grid.2x2") }
             }
             Divider()
-            Button { enrolling = true } label: { Label("agents.add", systemImage: "person.badge.plus") }
+            if session.cards.isEmpty && agentConnection == .pending {
+                Button { path.append(.agents) } label: { Label("agents.status", systemImage: "clock") }
+            } else {
+                Button { enrolling = true } label: { Label("agents.add", systemImage: "person.badge.plus") }
+            }
         } label: {
             Label("create.title", systemImage: "plus")
         }
@@ -196,25 +258,27 @@ struct ProgramLibrary: View {
     private func openExample() {
         defer { selectedExample = nil }
         guard let id = selectedExample, session.cards.contains(where: { $0.id == id }) else { return }
-        path.append(.card(id))
-        Task { await loadPrograms() }
+        openCard(id)
+    }
+
+    private func openCard(_ id: String) {
+        suggestedCard = nil
+        if path.last != .card(id) { path.append(.card(id)) }
     }
 
     private func openPendingSurface() {
         guard let target = pendingSurfaceID else { return }
         if let card = session.cards.first(where: { $0.matches(target) }) {
             pendingSurfaceID = nil
+            suggestedCard = nil
+            awaitingFirstCard = false
             if path.last != .card(card.id) { path = [.card(card.id)] }
-        } else if session.lastSyncAt != nil {
-            pendingSurfaceID = nil
         }
     }
 
     private func refresh() async {
         await session.refresh()
-        #if os(iOS)
         await requests.refresh()
-        #endif
         await loadPrograms()
     }
 
@@ -225,11 +289,10 @@ struct ProgramLibrary: View {
 }
 
 private struct FirstWidget: View {
-    let client: ManagementClient?
+    let connection: AgentConnection?
     let enroll: () -> Void
     let create: () -> Void
     let browse: () -> Void
-    @State private var hasAgent = false
 
     var body: some View {
         VStack(spacing: 18) {
@@ -237,24 +300,35 @@ private struct FirstWidget: View {
                 .font(.system(size: 44, weight: .medium))
                 .foregroundStyle(AppStyle.brand).accessibilityHidden(true)
             Text("empty.create").font(.title2.bold()).multilineTextAlignment(.center)
-            if client != nil {
-                Button(action: hasAgent ? create : enroll) {
-                    Label(LocalizedStringKey(hasAgent ? "agent.create" : "agents.add"),
-                          systemImage: hasAgent ? "text.bubble" : "person.badge.plus")
-                        .frame(maxWidth: .infinity)
+            if connection == .pending {
+                Text("agents.waiting").foregroundStyle(.secondary)
+                    .font(.subheadline).multilineTextAlignment(.center)
+            }
+            if let connection {
+                Group {
+                    switch connection {
+                    case .none:
+                        Button(action: enroll) {
+                            Label("agents.add", systemImage: "person.badge.plus").frame(maxWidth: .infinity)
+                        }
+                    case .pending:
+                        NavigationLink(value: LibraryRoute.agents) {
+                            Label("agents.status", systemImage: "clock").frame(maxWidth: .infinity)
+                        }
+                    case .connected:
+                        Button(action: create) {
+                            Label("agent.create", systemImage: "text.bubble").frame(maxWidth: .infinity)
+                        }
+                    }
                 }
                 .buttonStyle(.borderedProminent).controlSize(.large)
             }
             Button(action: browse) {
                 Text("browse", tableName: "Starters").frame(minHeight: 44)
             }.buttonStyle(.borderless)
+            if connection == .connected { NotificationSuggestion() }
         }
-        .padding(.horizontal, 24).padding(.top, 48)
+        .padding(.horizontal, 24).padding(.vertical, 44)
         .frame(maxWidth: 360).frame(maxWidth: .infinity)
-        .task {
-            if let client, let agents = try? await client.agents() {
-                hasAgent = agents.contains { $0.revokedAt?.isEmpty != false }
-            }
-        }
     }
 }

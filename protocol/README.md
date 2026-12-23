@@ -10,9 +10,9 @@
 | --- | --- | --- |
 | 设备 | 登录响应的 `token`，前缀 `op_dev_` | 获取本机状态、注册推送与实时活动、提交动作、调整展示位置、暂停卡片、删除独立卡片、退出本机 |
 | 管理员 | 登录响应的 `managementToken`，前缀 `op_mgr_` | 管理本账号的程序、展示面、事件、设备、Agent、凭据及授权 |
-| Agent | 通过 `POST /api/v1/tokens` 创建，前缀 `op_agt_` | 管理同一工作区的程序和展示面，读取事件。不能修改卡片展示偏好、管理设备、发放 Agent 令牌或批准凭据授权 |
+| Agent | 通过 `POST /api/v1/tokens` 创建，前缀 `op_agt_` | 管理同一工作区的程序和展示面、读取事件、发起和查询自己的设备请求。不能修改卡片展示偏好、管理设备、发放 Agent 令牌或批准凭据授权 |
 
-**同一次登录会签发两种凭据。** 访问 `/api/v1/device/*`、提交 `POST /api/v1/actions` 时使用设备令牌。主应用将管理凭据保存在私有 Keychain 中，小组件和 Intent 只使用设备令牌。详见[账号与设备](#账号与设备)。
+**同一次登录会签发两种凭据。** 读取设备状态、登记推送和提交 `POST /api/v1/actions` 时使用设备令牌。`/api/v1/device/requests` 及其子路径需要主 App 的管理凭据。主应用将管理凭据保存在私有 Keychain 中，小组件和 Intent 只使用设备令牌。详见[账号与设备](#账号与设备)。
 
 无效或已撤销的凭据返回 `401 unauthorized`，有效凭据缺少对应权限返回 `403 forbidden`。API 错误格式如下。
 
@@ -22,15 +22,34 @@
 
 ## 独立小组件与设备请求
 
-[View v2](../skills/references/ui.md) 是正式支持的默认展示协议。固定内容直接用 `POST /api/v1/surfaces`，需要定时更新、Webhook 或云端按钮时由自动化发布 v2。
+所有展示面都使用 [View v2](../skills/references/ui.md)。通过 `POST /api/v1/surfaces` 直接发布独立卡片。静态卡片提供 `view`，离线交互卡片提供 `script` 和可选的 `data`。需要定时更新、Webhook 或云端按钮时，由自动化发布自己的 `view`。
 
-本地 JavaScript 小组件属于实验性功能，默认不推荐。只有用户明确选择后才通过 [Widget API](../skills/references/widgets.md) 新建。已有小组件按原协议维护，保留 Surface 标识和桌面选择。服务端保留只读的 v2 回退视图。客户端执行脚本产生 [View v3](../skills/references/local-ui.md)，本机状态只存入 App Group。关联自动化可通过 `orbipin.widget.update(key, data)` 替换外部数据，不能读写设备的本机状态。
+### 本机交互
 
-[系统操作](../docs/system-apis.md)按 local、remote、最低系统版本和前台要求区分。远程调用一律走[设备请求](../docs/requests.md)。新设备通过原子领取避免重复执行。
+下例创建一个计数器。点按钮时，`onAction` 更新本机状态，`render` 一次性返回所有尺寸共用的文档。
+
+```json
+{
+  "key": "daily-count",
+  "title": "计数器",
+  "data": {"step": 1},
+  "script": "function onAction(ctx) { if (ctx.action === 'add') ctx.state.n = (ctx.state.n ?? 0) + ctx.data.step } function render(ctx) { return {version:2, root:{type:'button', label:String(ctx.state.n ?? 0) + ' 次，点按增加', actionId:'add'}} }"
+}
+```
+
+- `script` 是最多 32 KiB 的 UTF-8 JavaScript。创建时提供非空 `key`，仅支持 `presentations: ["widget"]`。不能同时提交 `view` 或绑定 `programId`。服务端校验初始渲染，响应中的 `view` 是供旧客户端显示的只读快照。
+- `ctx.data` 来自 Surface 顶层 `data`，是同账号共享的只读输入，默认 `{}`。`ctx.state` 是每台设备独立保存的交互进度，初始为 `{}`。两者都是最多 64 KiB 的 JSON 对象。`ctx.now` 是本次执行的 Unix 毫秒整数。View 文档内部的 `view.data` 只用于布局绑定。
+- `onAction(ctx)` 根据 `ctx.action` 和 `ctx.params` 同步修改 `ctx.state`。按钮、开关和整卡动作都由这个入口处理。本机开关同时传入表示目标状态的 `ctx.params.value` 字符串，值为 `"true"` 或 `"false"`。
+- `render(ctx)` 同步读取 `state`、`data` 和 `now`，返回一份包含 `version: 2`、`root` 和可选 `variants` 的文档。首次安装、输入或脚本更新、点击、缓存缺失和倒计时到期时生成新视图。切换尺寸和外观读取已保存的视图。渲染失败不会提交本次状态。
+- 本机脚本不能调用系统、访问网络、加载远程图片或使用异步任务。图片使用内置资源。显式链接可在用户点按后交由系统打开。完整示例见[本机脚本](../skills/references/local.md)。
+
+### 请求设备执行操作
+
+Agent 调用 `GET /api/v1/capabilities` 和 `GET /api/v1/capabilities/{group}` 读取[设备操作目录](../docs/system-apis.md)。使用 `POST /api/v1/requests` 创建请求。处于 `pending` 或 `executing` 时继续用同一 ID 查询。可选 `GET /api/v1/requests/{id}?wait=25` 会等待终态或超时，`wait` 为 0 至 25 的整数秒，省略或传 0 即时返回。只有原 Agent 能读取结果或调用 `POST /api/v1/requests/{id}/cancel` 撤回尚未领取的请求。云端自动化通过回调取得结果。设备领取、逐次确认和断网恢复见[设备请求](../docs/requests.md)。
 
 ## View 文档
 
-原有云端展示面和实时活动使用 `version: 2`。下列原语的数据绑定与条件显示为静态声明。
+本机交互、静态展示面和云端自动化的输出都使用 `version: 2`。下列原语的数据绑定与条件显示为静态声明。
 
 ```json
 {
@@ -46,15 +65,14 @@
   },
   "variants": {
     "widgetSmall": { "type": "gauge", "value": { "$ref": "progress" } },
-    "islandMinimal": { "type": "symbol", "name": "arrow.clockwise" },
-    "menuBar": { "type": "text", "text": { "$ref": "title" }, "maxLines": 1 }
+    "islandMinimal": { "type": "symbol", "name": "arrow.clockwise" }
   }
 }
 ```
 
 - `root` 必填，作为未提供对应变体时的通用布局。
 - 可选的文档级 `onTap` 与 `root` 同级，整卡可以打开地址或执行动作。`url`、`actionId` 和 `params` 的值支持 `$ref`。
-- `variants` 可选；Agent 可为每个展示面（Widget 尺寸、锁屏、灵动岛各区域、菜单栏）独立定义布局。
+- `variants` 可选；Agent 可为每个展示面（Widget 尺寸、锁屏、灵动岛各区域）独立定义布局。
 - `data` 可选：最多 32 个键，键名匹配 `^[a-zA-Z_][a-zA-Z0-9_]{0,31}$`；值只能是字符串（≤512 字符）、有限数字（±1e9）、布尔或数字数组（≤60 项）。
 - **数据绑定**：可绑定属性可写成 `{"$ref": "dataKey"}`，服务端校验与客户端渲染前都会替换为 `data` 中对应值。绑定键必须存在，解析后的值必须满足字段类型、枚举、长度与范围约束。`gap`、`align`、`columns`、`minLength`、`frame`、`padding`、`maxLines`、`fit`、`cornerRadius`、`shape.kind` 属于结构字段，不可绑定；`button`/`toggle` 的 `params` 值也支持 `$ref`（解析后必须是字符串）。
 - **条件显示**：任意**非根**节点可带 `when`；条件为 false 时该节点在布局前被移除（间距随之收缩）。根节点与变体根节点不允许 `when`。
@@ -141,8 +159,8 @@
 
 | type | 字段 |
 | --- | --- |
-| `button` | `label`（必填，1–40 字符）；点击目标（见下方）。可选 `style` 和 `symbol`。程序动作可带 `params`（≤16 项，字符串值 ≤256）和 `disabled`（默认 false）。瞬时动作，不保持按下状态。 |
-| `toggle` | `label`（必填）；`isOn`（必填 bool）；`actionId`（必填）；`params`；`symbol`。仅用于布尔状态；系统乐观切换，以服务端回传状态为准。 |
+| `button` | `label`（必填，1–40 字符）；点击目标（见下方）。可选 `style` 和 `symbol`。具名动作可带 `params`（≤16 项，字符串值 ≤256）和 `disabled`（默认 false）。瞬时动作，不保持按下状态。 |
+| `toggle` | `label`（必填）；`isOn`（必填 bool）；`actionId`（必填）；`params`；`symbol`。仅用于布尔状态；系统乐观切换，以本机写入或云端回传的结果为准。 |
 | `link` | 必填 `label`（1 至 40 字符）和点击目标。可选 `symbol` 和 `style`（`primary`、`secondary`、`plain`）。省略样式时沿用原链接外观。 |
 
 ### 变体与降级
@@ -151,13 +169,13 @@
 
 | 变体 | 展示面 | 缺失时回退 |
 | --- | --- | --- |
-| `widgetSmall` / `widgetMedium` / `widgetLarge` / `widgetExtraLarge` | WidgetKit 系统小组件（`systemSmall`…`systemExtraLarge`；extraLarge 仅 iPad/Mac/Vision Pro，iPhone 不支持） | `root` |
+| `widgetSmall` / `widgetMedium` / `widgetLarge` / `widgetExtraLarge` | WidgetKit 系统小组件（`systemSmall`…`systemExtraLarge`；iPad 支持 extraLarge，iPhone 不支持） | `root` |
 | `lockScreenCircular` / `lockScreenRectangular` / `lockScreenInline` | 锁屏 accessory 小组件（`accessoryCircular` / `Rectangular` / `Inline`） | 从 `root` 提取圆形图标或仪表、矩形简版、单行摘要 |
 | `lockScreen` | Live Activity 锁屏 / 横幅（iPhone、iPad、StandBy、非灵动岛设备横幅） | `root` |
 | `islandMinimal` | 灵动岛最简形态（多活动并存、StandBy 顶部） | 从 `root` 提取一个图标 |
 | `islandCompactLeading` / `islandCompactTrailing` | 灵动岛紧凑态左右区域 | 左侧优先使用 `islandMinimal`，否则取图标。左右和最简变体都缺失时，右侧尝试显示计时、百分比或短文本，否则缺失的右侧留空 |
 | `islandExpandedLeading` / `Trailing` / `Center` / `Bottom` | 灵动岛展开态四个独立区域 | 四者都未定义时把 `lockScreen`（否则 `root`）放入 `Bottom`；仅定义部分时其余留空 |
-| `menuBar` | macOS App 菜单栏状态项（`MenuBarExtra`） | 卡片图标与短标题 |
+| `menuBar` | 兼容已有文档与离线预览，当前 App 无菜单栏入口 | `root` |
 
 ### 按钮和文字链接的点击目标
 
@@ -167,12 +185,12 @@
 |---|---|---|
 | 打开网页 | `{"type":"button","label":"看日志","onTap":{"url":"https://github.com/oines/orbipin/actions"}}` | `link`，默认 `secondary` |
 | 打开已安装 App | `{"type":"link","label":"打开播放器","url":"player://track/42"}` | `link`，保留链接样式 |
-| 运行程序 | `{"type":"link","label":"重试","onTap":{"actionId":"retry","params":{"runId":"42"}}}` | `button`，默认 `plain` |
-| 运行程序 | `{"type":"button","label":"确认","actionId":"confirm"}` | `button`，原样保留 |
+| 执行动作 | `{"type":"link","label":"重试","onTap":{"actionId":"retry","params":{"runId":"42"}}}` | `button`，默认 `plain` |
+| 执行动作 | `{"type":"button","label":"确认","actionId":"confirm"}` | `button`，原样保留 |
 
-两种控件都可以把 `url` 或 `actionId`（1–80，非空白）直接写在节点上，也可以放在 `onTap` 下。参数跟随 `actionId` 放在同一层。仅程序动作支持 `params` 和节点级 `disabled`，开关保持原有的 `actionId` 语义。
+两种控件都可以把 `url` 或 `actionId`（1–80，非空白）直接写在节点上，也可以放在 `onTap` 下。参数跟随 `actionId` 放在同一层。仅具名动作支持 `params` 和节点级 `disabled`，开关保持原有的 `actionId` 语义。
 
-整张卡片和通知共用 `onTap`。用 `{ "url": "https://github.com/" }` 打开地址，用 `{ "actionId": "ack", "params": { "runId": "42" } }` 请求程序处理。省略时沿用已有行为。卡片上的独立按钮、开关或链接优先处理自身的点击。锁屏单行小组件、紧凑和最小灵动岛不能直接运行按钮，需打开卡片或展开操作。
+整张卡片和通知共用 `onTap`。用 `{ "url": "https://github.com/" }` 打开地址，用 `{ "actionId": "ack", "params": { "runId": "42" } }` 交给该展示面的动作处理器。省略时沿用已有行为。卡片上的独立按钮、开关或链接优先处理自身的点击。锁屏单行小组件、紧凑和最小灵动岛不能直接运行按钮，需打开卡片或展开操作。
 
 ### 点击打开网址或 App
 
@@ -209,7 +227,7 @@
 | `lockScreen`（Live Activity） | 支持（`LiveActivityIntent`，App 进程执行；锁屏设备需解锁） | 支持 | 不联网：显示本地缓存图，否则占位 | 高度超过 160pt 可能被系统截断；无网络；活跃上限 8 小时，结束后锁屏最多保留 4 小时 |
 | `islandMinimal` / 紧凑态左右区域 | 不支持 → 静态标签 | 不支持 → 静态文本 | 仅本地缓存图，否则占位 | 受限宽度需适配 28pt 圆形区域；单行截断；整块点击遵循实时活动的默认目标 |
 | 灵动岛展开态四区域 | 支持（iOS 17+） | 支持 | 仅本地缓存图，否则占位 | 不可自定义背景色；动画 ≤2s |
-| `menuBar` | 下拉菜单可执行整卡动作及可见按钮与开关动作 | 下拉菜单提供整卡目标及 `variants.menuBar`（缺省取 `root`）中的可见链接 | 占位（不联网） | 单行图标 + 短文本；macOS App 状态项 |
+| `menuBar` | 仅离线预览 | 静态 | 占位 | 兼容单行布局 |
 
 通用降级规则：
 
@@ -224,13 +242,13 @@
 - 单文档序列化后 ≤32 KB；节点总数 ≤256；嵌套深度 ≤12；单容器子节点 ≤24；`params` ≤16 项。
 - Surface 含 `live_activity` 时，服务端按 Apple 推送格式计算 `content-state` 与 `attributes` 的序列化体积（含过滤后的 `root`、`data`、`onTap`、锁屏与灵动岛变体）；超过 4096 字节返回 `view_too_large_for_live_activity`（含实际字节数）。
 - 未知 `type`/字段、枚举越界、绑定缺失或解析后类型不符、条件类型不符、帧约束非法、`image`/`shape` 缺少 `frame` 等均返回 `invalid_view`。
-- 交互只传递 URL 或由 `actionId` 和字符串参数描述的动作。v2 展示面本身不包含可执行脚本。独立小组件另有本地脚本字段。
+- 交互只传递 URL 或由 `actionId` 和字符串参数描述的动作。脚本属于 Surface 顶层字段，View v2 文档只表示布局和动作目标。
 
 完整 JSON Schema 见 [view.schema.json](schema/view.schema.json)，示例见 [sample-surface.json](examples/sample-surface.json)。
 
 ## 程序、卡片与 Surface
 
-用户按程序管理运行条件、权限和状态。一个程序可生成多张卡片，也可只发送通知。Agent 先用 `GET /api/v1/programs` 找到已有程序。通过卡片定位时，在 `GET /api/v1/surfaces` 的结果里匹配 `cardId`，再按 `programId` 读取并编辑生成它的程序。没有活跃卡片的程序也可继续运行。
+云端自动化按程序管理运行条件、权限和状态。一个程序可生成多张卡片，也可只发送通知。Agent 先用 `GET /api/v1/programs` 找到已有程序。通过卡片定位时，在 `GET /api/v1/surfaces` 的结果里匹配 `cardId`，再按 `programId` 读取并编辑生成它的程序。没有活跃卡片的程序也可继续运行。
 
 卡片按 `cardId` 聚合同一组展示。每个 Surface 有独立的生命周期。一个视图同时提供小组件与实时活动时只需发布一次。若常驻小组件与临时实时活动分别更新和结束，则使用不同的 `key` 和相同的 `cardKey`。
 
@@ -239,7 +257,7 @@
 | `cardId` | 服务端生成。无分组时等于 Surface ID。同一程序内相同的 `cardKey` 得到同一个 ID，直接发布使用独立的命名空间 |
 | `cardKey` | 可选，非空且最多 80 字节。分组后不可改名。保持同一张卡片的标识稳定 |
 | `cardTitle`、`cardSymbol` | 标题最多 80 个字符，SF Symbol 名最多 80 字节。两者均可选，同卡的所有视图应保持一致 |
-| `locations` | 用户允许展示的位置，可选 `widget`、`live_activity` 和 `menu_bar`，空数组仅在 App 内显示。展示还取决于视图支持情况和系统设置 |
+| `locations` | 用户允许展示的位置，可选 `widget`、`live_activity`，兼容已有的 `menu_bar`。空数组仅在 App 内显示。展示还取决于视图支持情况和系统设置 |
 | `paused`、`programDisabled` | 有效暂停状态、来源程序是否停用。调整卡片偏好不改变程序启停状态 |
 | `cycle` | 用于区分再次启动的实时活动。Surface 的 `version` 跨轮次仍递增 |
 | `programName`、`rule`、`permissions` | 来源程序、规则摘要与声明权限。凭据仅含名称，不含值 |
@@ -275,8 +293,8 @@
 }
 ```
 
-- `presentations` 取值为 `widget`、`live_activity`。发布时省略或传空数组，默认使用 `widget`。菜单栏布局由 `variants.menuBar` 提供。
-- 程序内用相同 `key` 再次调用 `orbipin.surface.publish` 会更新已有 Surface。直接调用 `POST /api/v1/surfaces` 发布独立卡片时，`programId` 为 `null`，`key` 在单独的命名空间内复用。
+- `presentations` 取值为 `widget`、`live_activity`。发布时省略或传空数组，默认使用 `widget`。本机脚本只支持 `widget`。
+- 程序内用相同 `key` 再次调用 `orbipin.surface.publish` 会更新已有 Surface。独立卡片的 `programId` 为空，`key` 使用独立命名空间。纯视图可按键重新发布。若新旧任一方带脚本，重复创建同一 `key` 返回 `409 duplicate_key`，请按 ID 更新。
 - `status`：`active` | `ended`。`expiresAt` 到期后由服务端结束并广播。
 - 更新 / 结束均递增 `version`。实时活动每次状态或视图变化通过本地更新或 APNs 投递。
 
@@ -333,7 +351,7 @@ Apple 端 `OrbiPinActivityAttributes`：
 | `PUT /api/v1/programs/{id}/grants` | 管理员用上次读取的 `version` 替换授权 `{version,secrets}`。仅接受已保存且程序已声明的名称，空数组撤销全部。授权依据已变更时返回 `409 version_changed` |
 | `DELETE /api/v1/programs/{id}` | 永久删除程序及关联卡片，取消未执行任务，返回 204 |
 | `POST /api/v1/programs/{id}/run` | 手动触发，body `{payload?: object}`，返回 `202 {jobId}` |
-| `POST /api/v1/examples/{id}` | 管理员安装 `focus`、`counter` 或 `checklist`。请求体仅含 `language`，取 `en` 或 `zh`，返回 `202 {programId,jobId}`。已有活跃示例时返回 `200 {programId}` |
+| `POST /api/v1/examples/{id}` | 兼容已有客户端的云端示例。新版 App 在设备上试玩，通过 `POST /api/v1/surfaces` 安装本机脚本。此接口供管理员安装 `focus`、`counter` 或 `checklist`。请求体仅含 `language`，取 `en` 或 `zh`，返回 `202 {programId,jobId}`。已有活跃示例时返回 `200 {programId}` |
 
 `PUT` 和 `PATCH` 可将上次读取到的 `updatedAt` 作为 `expectedUpdatedAt` 提交。服务器在同一事务中检查时间并保存修改。时间不匹配时返回 `409 version_changed`。客户端应重新读取程序后合并。
 
@@ -444,13 +462,15 @@ const response = orbipin.fetch("https://api.github.com/user", {
 | 方法与路径 | 说明 |
 | --- | --- |
 | `GET /api/v1/surfaces?status=active&limit=200` | `{surfaces: Surface[]}`，按更新时间倒序。省略状态时包含已结束项，`limit` 范围 1–500，默认 200 |
-| `POST /api/v1/surfaces` | 直接发布独立卡片 `{key?, cardKey?, cardTitle?, cardSymbol?, title, presentations?, view, expiresAt?}`，返回 `201 Surface` |
+| `POST /api/v1/surfaces` | 发布 `{key?, cardKey?, cardTitle?, cardSymbol?, title, presentations?, view, expiresAt?}` 或本机脚本 `{key, title, script, data?, cardSymbol?}`，返回 `201 Surface` |
 | `GET /api/v1/surfaces/{id}` | Surface |
-| `PUT /api/v1/surfaces/{id}` | 更新 `{title?, cardKey?, cardTitle?, cardSymbol?, presentations?, view?, expiresAt?}`，返回 `Surface` |
-| `POST /api/v1/surfaces/{id}/end` | 结束 `{view?}`（可带最终视图） |
+| `PUT /api/v1/surfaces/{id}` | 按需更新标题、卡片元数据、展示位置、过期时间、`view` 或 `script` 与 `data`。可带 `expectedVersion`，过期返回 `409 surface_changed` |
+| `POST /api/v1/surfaces/{id}/end` | 结束指定展示面。无脚本时可带最终 `view` |
 | `POST /api/v1/surfaces/{id}/actions` | 管理员提交 `{actionId,params?,requestId?}`，返回 `202 {eventId,jobId?,triggered}`。动作不绑定设备身份 |
 
-设备上的按钮和开关使用 `POST /api/v1/actions`。两条动作路径都以原始 `surfaceId` 定位展示面。不存在时返回 `404 surface_not_found`，暂停、已结束或已过期返回 `409 surface_not_active`。
+编辑本机脚本时，提交完整的新 `script` 或新的 `data` 对象。省略其中一项就保留其原值。不要回传只读的 `view`。要将本机脚本换成静态展示，可用 `PUT` 显式提交空字符串 `script` 和替代的 `view`。固定的 `key` 不能修改。
+
+本机脚本的动作由设备执行，提交到云端会返回 `409 local_action`。其他展示面的按钮和开关使用 `POST /api/v1/actions`。两条动作路径都以原始 `surfaceId` 定位展示面。不存在时返回 `404 surface_not_found`，暂停、已结束或已过期返回 `409 surface_not_active`。
 
 `202` 表示已接收。服务器记录 `action.received` 事件，按来源程序和 `actionId` 查找触发器。匹配时，程序从 `ctx.event.payload` 读取 `surfaceId`、`actionId`、`params`、`deviceId`、`requestId`，并可发布新视图。无匹配时 `triggered=false`。Skill 本身不会唤起外部聊天 Agent。
 
@@ -510,7 +530,7 @@ Event：
 }
 ```
 
-`device.platform` 支持 `ios`、`ipados`、`macos`。设备名称最多 64 个字符，`model`、`osVersion` 和 `capabilities` 可省略。
+`device.platform` 支持 `ios`、`ipados`、`macos`。Apple 芯片 Mac 运行的 iOS/iPadOS App 使用 `macos` 登记设备。设备名称最多 64 个字符，`model`、`osVersion` 和 `capabilities` 可省略。
 
 | 方法与路径 | 身份 | 说明 |
 | --- | --- | --- |
@@ -572,7 +592,7 @@ Device 示例：
 | `PUT /api/v1/secrets/{name}` | `{value}` 写入或覆盖，名称匹配 `^[A-Za-z0-9_]{1,64}$`，值最多 8192 字节。返回 204 |
 | `DELETE /api/v1/secrets/{name}` | 删除凭据与关联授权，返回 204 |
 
-## 服务端执行与权限
+## 云端自动化的执行与权限
 
 - 手动运行使用请求体的 `payload`。定时配置位于 `ctx.trigger.config`，定时输入仅含 `scheduledAtMs`。Webhook 输入包含 `body` 和 `contentType`。
 - 同一程序的任务串行执行，每次开始时读取当前程序。脚本成功后，状态、Surface、任务完成和待投递记录在短事务内一起提交。失败时不提交暂存修改，保留诊断日志。

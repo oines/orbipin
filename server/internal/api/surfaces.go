@@ -32,7 +32,7 @@ func (srv *Server) handlePublishSurface(w http.ResponseWriter, r *http.Request, 
 		srv.writeErr(w, err)
 		return
 	}
-	sf, err := srv.svc.PublishSurface(nil, in)
+	sf, err := srv.svc.PublishSurfaceContext(r.Context(), nil, in)
 	if err != nil {
 		srv.writeErr(w, err)
 		return
@@ -59,7 +59,7 @@ func (srv *Server) handleUpdateSurface(w http.ResponseWriter, r *http.Request, a
 		srv.writeErr(w, err)
 		return
 	}
-	sf, err := srv.svc.UpdateSurface(r.PathValue("id"), in)
+	sf, err := srv.svc.UpdateSurfaceContext(r.Context(), r.PathValue("id"), in)
 	if err != nil {
 		srv.writeErr(w, err)
 		return

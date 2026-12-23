@@ -26,15 +26,16 @@ type ExecutionProgram struct {
 // outbound write was authorized, its replacement must not replay that request.
 func (s *Store) LoadExecution(job model.Job) (ExecutionProgram, error) {
 	var def ExecutionProgram
-	var enabled, external bool
+	var enabled, external, triggerActive bool
 	var perms string
 	err := s.db.QueryRow(`SELECT v.id, v.source, v.permissions, p.enabled,
-		EXISTS (SELECT 1 FROM job_external_writes WHERE job_id = j.id)
+		EXISTS (SELECT 1 FROM job_external_writes WHERE job_id = j.id),
+		EXISTS (SELECT 1 FROM triggers WHERE id=j.trigger_id AND program_id=p.id AND enabled=1 AND kind='action')
 		FROM jobs j JOIN programs p ON j.program_id = p.id
 		JOIN program_versions v ON v.program_id = p.id
 		WHERE j.id = ? AND j.program_id = ? AND j.attempts = ? AND j.status = 'running'
 		ORDER BY v.version DESC LIMIT 1`, job.ID, job.ProgramID, job.Attempts).
-		Scan(&def.VersionID, &def.Source, &perms, &enabled, &external)
+		Scan(&def.VersionID, &def.Source, &perms, &enabled, &external, &triggerActive)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return def, ErrAttemptSuperseded
@@ -50,6 +51,11 @@ func (s *Store) LoadExecution(job model.Job) (ExecutionProgram, error) {
 		return def, ErrExternalWritePending
 	case !enabled:
 		return def, ErrProgramDisabled
+	case job.Kind == "action" && strings.HasPrefix(job.IdempotencyKey, surfaceActionPrefix) &&
+		(job.ActionVersionID != def.VersionID || !triggerActive):
+		// Also skip legacy, unversioned queue entries. A tap may never run a
+		// replacement script, even on a retry after the old worker exited.
+		return def, ErrProgramChanged
 	}
 	return def, json.Unmarshal([]byte(perms), &def.Permissions)
 }
@@ -111,20 +117,9 @@ func (s *Store) CommitExecutionWithRequests(job model.Job, versionID string, sta
 	if err := applyState(tx, job.ProgramID, state); err != nil {
 		return err
 	}
-	for i, change := range surfaces {
-		if w := change.Surface.LocalWidget; w != nil {
-			stored, err := scanSurface(tx.QueryRow("SELECT "+surfaceCols+" FROM surfaces WHERE id=? AND status='active' AND program_id IS NULL", change.Surface.ID))
-			if err != nil || stored.LocalWidget == nil || stored.LocalWidget.AutomationID != job.ProgramID {
-				return ErrSurfaceNotFound
-			}
-			if change.PreviousVersion != stored.Version {
-				return ErrSurfaceConflict
-			}
-			stored.LocalWidget.Data = w.Data
-			stored.Version = change.Surface.Version
-			stored.UpdatedAt = change.Surface.UpdatedAt
-			surfaces[i].Surface = *stored
-		} else if change.Surface.ProgramID == nil || *change.Surface.ProgramID != job.ProgramID {
+	for _, change := range surfaces {
+		sf := change.Surface
+		if sf.ProgramID == nil || *sf.ProgramID != job.ProgramID || sf.Script != "" || sf.LegacyWidget || len(sf.Data) != 0 {
 			return ErrSurfaceNotFound
 		}
 	}

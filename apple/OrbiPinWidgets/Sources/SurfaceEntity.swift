@@ -24,7 +24,9 @@ struct SurfaceEntity: AppEntity {
 
 struct SurfaceEntityQuery: EntityQuery {
     func entities(for identifiers: [String]) async throws -> [SurfaceEntity] {
-        let cards = await loadCards()
+        // WidgetKit may resolve the selection again after a tap. Only the
+        // configuration picker needs to fetch the catalog from the server.
+        let cards = Card.group(SharedStore.shared.activeSurfaces())
         // Keep the configured ID, including legacy surface IDs. Pausing must never
         // silently retarget someone's widget to the first unrelated card.
         return identifiers.map { id in
@@ -34,14 +36,10 @@ struct SurfaceEntityQuery: EntityQuery {
     }
 
     func suggestedEntities() async throws -> [SurfaceEntity] {
-        await loadCards().compactMap { card in
+        guard let snapshot = await WidgetSnapshot.load(timeout: 3) else { return [] }
+        return Card.group(snapshot.surfaces).compactMap { card in
             guard card.widget != nil else { return nil }
             return SurfaceEntity(id: card.id, title: card.title)
         }
-    }
-
-    private func loadCards() async -> [Card] {
-        guard let snapshot = await WidgetSnapshot.load(timeout: 3) else { return [] }
-        return Card.group(snapshot.surfaces)
     }
 }

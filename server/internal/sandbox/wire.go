@@ -19,12 +19,15 @@ const (
 	// WorkerExit is supervisor-to-API only. Relay rejects this frame from
 	// the guest. Older APIs reject unknown frames as execution failures.
 	WorkerExit
+	// Rendered is a terminal, callback-free response to a surface preview.
+	Rendered
 )
 
 const (
-	MaxCalls   = 128
-	maxFrame   = 2 << 20
-	maxTraffic = 8 << 20
+	MaxCalls       = 128
+	MaxRenderBytes = 32 << 10
+	maxFrame       = 2 << 20
+	maxTraffic     = 8 << 20
 )
 
 var ErrWorkerExit = errors.New("sandbox worker exited abnormally")

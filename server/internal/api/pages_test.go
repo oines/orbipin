@@ -61,11 +61,11 @@ func TestPublicInformationPages(t *testing.T) {
 			}
 			if strings.HasPrefix(tc.path, "/privacy") {
 				requestTerms = append(requestTerms, `id="requests"`, "24", "AI", `id="widgets"`, "JavaScript", "APNs",
-					"HealthKit", "HomeKit", "WeatherKit", "Cloudflare Tunnel")
+					"Cloudflare Tunnel")
 				if tc.lang == "zh-Hans" {
-					requestTerms = append(requestTerms, "在通知中批准简单请求", "地图快照", "声明的 HTTPS 域名", "不会自动同步", "加密存储", "离线试用四个", "不会创建或绑定自动化")
+					requestTerms = append(requestTerms, "在通知中批准简单请求", "地图快照", "不能发起网络请求或访问系统服务", "不会自动同步", "加密存储", "离线试用四个", "不会创建或绑定自动化")
 				} else {
-					requestTerms = append(requestTerms, "Approve simple requests in notifications", "map snapshot", "declared HTTPS hosts", "does not automatically sync", "encrypts request inputs", "try all four examples offline", "without creating or linking an automation")
+					requestTerms = append(requestTerms, "Approve simple requests in notifications", "map snapshot", "without network requests or access to device services", "does not automatically sync", "encrypts request inputs", "try all four examples offline", "without creating or linking an automation")
 				}
 			} else {
 				requestTerms = append(requestTerms, "#requests", "#widgets")
@@ -76,9 +76,9 @@ func TestPublicInformationPages(t *testing.T) {
 				}
 			}
 			if strings.HasPrefix(tc.path, "/support") {
-				entryPoints := []string{"Explore Examples", "Example Widgets", "Word Cards", "Connect an Agent", "Allow and Create Prompt", "Create with an Agent", "Copy Prompt", "Settings → Agents", "Style Preview", "Manage Widget", "Settings → Permissions", "When to run", "Run history", "Copy webhook URL", "Delete Automation"}
+				entryPoints := []string{"Try Examples First", "Example Widgets", "Word Cards", "Connect My Agent", "Allow and Create Prompt", "Create with an Agent", "Copy Prompt", "Settings → Agents", "How to Add to Your Home Screen", "Copy Editing Prompt for Agent", "Settings → Permissions", "When to run", "Run history", "Copy webhook URL", "Delete Automation"}
 				if tc.lang == "zh-Hans" {
-					entryPoints = []string{"体验示例", "示例小组件", "今日单词", "接入 Agent", "允许并生成指令", "让 Agent 创建", "复制指令", "设置 → Agent", "样式预览", "管理小组件", "设置 → 权限", "运行条件", "运行记录", "复制 Webhook 地址", "删除自动化"}
+					entryPoints = []string{"先试玩示例", "示例小组件", "今日单词", "接入我的 Agent", "允许并生成指令", "让 Agent 创建", "复制指令", "设置 → Agent", "如何添加到主屏幕", "复制给 Agent 的修改指令", "设置 → 权限", "运行条件", "运行记录", "复制 Webhook 地址", "删除自动化"}
 					entryPoints = append(entryPoints, "专注计时", "计数器", "出门清单", "离线试用", "离线使用", "不会创建或绑定自动化", "不会响铃，也不会启动实时活动", "不会覆盖原有自动化和数据")
 				} else {
 					entryPoints = append(entryPoints, "Focus Timer", "Counter", "Before You Leave", "Try all four widgets offline", "each example works offline", "without creating or linking an automation", "does not ring or start a Live Activity", "leaves those automations and their data intact")

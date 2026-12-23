@@ -6,7 +6,6 @@ typealias OperationFields = [String: JSONValue]
 
 enum NativeOperationError: String, LocalizedError {
     case unsupported, permissions, invalid, missing, readOnly, conflict, save, reschedule, invalidState
-    case foreground, cancelled, tooLarge, timedOut
     var errorDescription: String? { nativeString(rawValue) }
 }
 
@@ -74,9 +73,20 @@ final class NativeOperations {
     private var reviewed: [String: JSONValue] = [:]
 
     nonisolated static var supportedTypes: [String] {
-        capabilities.compactMap { name, spec in
-            spec.remote && spec.installedOS && name != "location.get" ? name : nil
-        }.sorted()
+        var types = [
+            "calendar.list", "calendar.events.query", "calendar.availability",
+            "calendar.event.create", "calendar.event.update", "calendar.event.delete",
+            "reminders.lists", "reminders.list.create", "reminders.list.update", "reminders.list.delete",
+            "reminders.query", "reminder.create", "reminder.update", "reminder.complete", "reminder.delete"
+        ]
+        #if canImport(AlarmKit)
+        if #available(iOS 26, *) {
+            types += ["alarms.list", "alarm.create", "alarm.update", "alarm.cancel", "alarm.stop",
+                      "alarm.snooze", "timers.list", "timer.start", "timer.pause", "timer.resume",
+                      "timer.cancel", "timer.stop"]
+        }
+        #endif
+        return types
     }
 
     nonisolated static func isRead(_ type: String) -> Bool {
@@ -108,7 +118,18 @@ final class NativeOperations {
         return try await performAuthorized(type, params, preview: preview)
     }
 
-    func performAuthorized(_ type: String, _ params: OperationFields, preview: Bool) async throws -> JSONValue? {
+    /// RequestInbox verifies the signed-in installation, locked-screen action,
+    /// claim and displayed fields. Notification execution can't open a prompt.
+    func executeApprovedNotification(type: String, params: OperationFields) async throws -> JSONValue {
+        guard !ProcessInfo.processInfo.isiOSAppOnMac,
+              RequestNotifications.authorizedKinds.contains(type) else { throw NativeOperationError.permissions }
+        guard let result = try await performAuthorized(type, params, preview: false) else {
+            throw NativeOperationError.save
+        }
+        return result
+    }
+
+    private func performAuthorized(_ type: String, _ params: OperationFields, preview: Bool) async throws -> JSONValue? {
         try Task.checkCancellation()
         if type.hasPrefix("calendar.") || type.hasPrefix("reminder") {
             return try await performCalendar(type, params, preview: preview)

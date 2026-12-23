@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"os"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -134,6 +135,59 @@ func TestPostgresIsolationAndAccountLifecycle(t *testing.T) {
 	mustPG(t, err)
 	if len(programs) != 1 {
 		t.Fatal("another tenant was modified")
+	}
+}
+
+func TestPostgresProgramReadsDoNotWaitForAccountWriter(t *testing.T) {
+	s, _ := account(t, pgDirectory(t))
+	before, err := s.CreateProgram(CreateProgramData{
+		Name: "before", Source: "original", Enabled: true,
+		Triggers: []TriggerSpec{{Kind: "webhook", Enabled: true}},
+	})
+	mustPG(t, err)
+
+	// Begin holds FOR NO KEY UPDATE on this account until both readers
+	// finish. Change all three tables used to assemble a program detail.
+	writer, err := s.db.Begin()
+	mustPG(t, err)
+	defer writer.Rollback()
+	for _, query := range []string{
+		"UPDATE programs SET name='after' WHERE id=?",
+		"UPDATE program_versions SET source='replacement' WHERE program_id=?",
+		"DELETE FROM triggers WHERE program_id=?",
+	} {
+		_, err = writer.Exec(query, before.ID)
+		mustPG(t, err)
+	}
+	done := make(chan error, 2)
+	go func() {
+		got, err := s.ListPrograms()
+		if err == nil && (len(got) != 1 || !reflect.DeepEqual(got[0], before.ProgramSummary)) {
+			err = errors.New("ListPrograms did not return the committed program and triggers")
+		}
+		done <- err
+	}()
+	go func() {
+		got, err := s.GetProgramDetail(before.ID)
+		if err == nil && !reflect.DeepEqual(got, before) {
+			err = errors.New("GetProgramDetail did not return the committed source and metadata")
+		}
+		done <- err
+	}()
+	deadline := time.After(2 * time.Second)
+	for range 2 {
+		select {
+		case err := <-done:
+			mustPG(t, err)
+		case <-deadline:
+			t.Fatal("a program reader blocked on the account writer")
+		}
+	}
+	mustPG(t, writer.Commit())
+	after, err := s.GetProgramDetail(before.ID)
+	mustPG(t, err)
+	if after.Name != "after" || after.Source != "replacement" || len(after.Triggers) != 0 {
+		t.Fatal("a new transaction did not see the committed edit")
 	}
 }
 

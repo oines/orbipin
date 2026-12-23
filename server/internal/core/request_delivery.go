@@ -21,6 +21,9 @@ func (d *dispatcher) drainRequests(ctx context.Context) {
 		if n == nil {
 			return
 		}
+		if n.Changed {
+			d.requestsChanged()
+		}
 		if n.Token == "" {
 			continue
 		}

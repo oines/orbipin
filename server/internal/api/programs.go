@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 
@@ -85,16 +86,31 @@ func (srv *Server) handleUpdateProgram(w http.ResponseWriter, r *http.Request, a
 }
 
 func (srv *Server) handlePatchProgram(w http.ResponseWriter, r *http.Request, a *authInfo) {
-	var in model.ProgramInput
-	if err := decodeJSON(r, &in); err != nil {
+	var fields map[string]json.RawMessage
+	if err := decodeJSON(r, &fields); err != nil {
 		srv.writeErr(w, err)
 		return
 	}
-	if in.Name == nil && in.Enabled == nil || in.DisplayName != nil || in.Symbol != nil || in.Behaviors != nil || in.Actions != nil {
-		srv.writeErr(w, apperr.BadRequest("invalid_patch", "only name and enabled can be patched"))
+	var patch model.ProgramInput
+	for key, raw := range fields {
+		var target any
+		switch key {
+		case "name":
+			target = &patch.Name
+		case "enabled":
+			target = &patch.Enabled
+		case "expectedUpdatedAt":
+			target = &patch.ExpectedUpdatedAt
+		}
+		if target == nil || string(raw) == "null" || json.Unmarshal(raw, target) != nil {
+			srv.writeErr(w, apperr.BadRequest("invalid_patch", "expected name, enabled and optional expectedUpdatedAt only"))
+			return
+		}
+	}
+	if patch.Name == nil && patch.Enabled == nil {
+		srv.writeErr(w, apperr.BadRequest("invalid_patch", "provide name or enabled"))
 		return
 	}
-	patch := model.ProgramInput{Name: in.Name, Enabled: in.Enabled, ExpectedUpdatedAt: in.ExpectedUpdatedAt}
 	detail, err := srv.svc.UpdateProgram(r.PathValue("id"), patch)
 	if err != nil {
 		srv.writeErr(w, err)

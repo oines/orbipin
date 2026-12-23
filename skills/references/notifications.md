@@ -10,7 +10,7 @@ export function run(ctx) {
       key: "failure-" + event.buildId,
       title: "构建失败",
       body: "第 " + event.buildId + " 次构建未通过测试。点按查看日志。",
-      onTap: { url: "https://github.com/oines/orbipin/actions/runs/" + encodeURIComponent(String(event.buildId)) }
+      onTap: { url: "https://github.com/OWNER/REPO/actions/runs/" + encodeURIComponent(String(event.buildId)) }
     });
   }
 }

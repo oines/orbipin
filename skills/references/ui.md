@@ -1,6 +1,6 @@
-# View v2 · Widgets, Live Activities and the Mac menu bar
+# View v2 · Widgets and Live Activities
 
-Use this JSON format for standalone displays and automation output. Send the [complete example](../examples/next-class-v2.json) to [`POST /surfaces`](api.md) or pass the same object to `orbipin.surface.publish` in an [automation](automations.md). The document below is the inner `view` field. For existing or explicitly requested experimental local JavaScript, see [View v3](local-ui.md). Its optional v2 fallback is display-only.
+Use this document in the `view` field of a [static widget](api.md) or [cloud output](automations.md), or return it from [local render(ctx)](local.md). See the [complete example](../examples/next-class-v2.json).
 
 ## View document (`version: 2`)
 
@@ -13,7 +13,7 @@ Use this JSON format for standalone displays and automation output. Send the [co
 }
 ```
 
-- Optional document-level `onTap` sets the background destination or action for a card, widget or Live Activity. Keep it alongside `root`. Individual links and server actions keep their own behavior.
+- Optional document-level `onTap` sets the background destination or action for a card, widget or Live Activity. Keep it alongside `root`. Individual links and actions keep their own behavior.
 - `root` (required) is the fallback layout. `variants` is optional; define each surface independently.
 - `data` (optional): up to 32 keys matching `^[a-zA-Z_][a-zA-Z0-9_]{0,31}$`. Values may be a string (≤512 chars), finite number (±1e9), boolean, or number array (≤60 items).
 
@@ -91,7 +91,7 @@ Any **non-root** node may include `when`; when false the node is removed before 
 | --- | --- |
 | `text` | `text` (required, 1–240 chars), `style`, `weight`, `design`, `color`, `align`, `maxLines` (1–4). |
 | `symbol` | `name` (required SF Symbol, ≤80), `size`, `weight`, `color`. |
-| `image` | `source` (required) + `frame` with `width` and `height` (required). `source`: `{"kind":"url","url":"https://…"}` or `{"kind":"asset","name":"asset-name"}`. Also `fit`, `cornerRadius`, `alt` (accessibility label, ≤80). URL image domains are not allowlisted for rendering; they are downloaded by widgets / app previews only. |
+| `image` | `source` (required) + `frame` with `width` and `height` (required). `source`: `{"kind":"url","url":"https://…"}` or `{"kind":"asset","name":"asset-name"}`. Also `fit`, `cornerRadius`, `alt` (accessibility label, ≤80). Use assets on local widgets. For static or cloud displays the device can fetch URL images. |
 | `shape` | `frame` with `width` and `height` (required), `kind`, `color` (default `muted`), `opacity` (0.05–1, default 1), `cornerRadius`. |
 | `badge` | `text` (required, 1–40 chars), `tone` (default `neutral`). |
 
@@ -117,13 +117,12 @@ Any **non-root** node may include `when`; when false the node is removed before 
 
 | variant | surface | when omitted |
 | --- | --- | --- |
-| `widgetSmall` / `widgetMedium` / `widgetLarge` / `widgetExtraLarge` | WidgetKit system widgets (`systemSmall`…`systemExtraLarge`; Extra Large is iPad/Mac/Vision Pro only, not iPhone) | `root` |
+| `widgetSmall` / `widgetMedium` / `widgetLarge` / `widgetExtraLarge` | WidgetKit system widgets (`systemSmall`…`systemExtraLarge`; Extra Large is available on iPad) | `root` |
 | `lockScreenCircular` / `lockScreenRectangular` / `lockScreenInline` | Lock Screen accessory widgets (`accessoryCircular` / `Rectangular` / `Inline`) | `root` |
 | `lockScreen` | Live Activity Lock Screen / banner (iPhone, iPad, StandBy, non-island banner) | `root` |
 | `islandMinimal` | Dynamic Island minimal (multiple activities, StandBy top) | `root` |
 | `islandCompactLeading` / `islandCompactTrailing` | Dynamic Island compact leading/trailing; trailing may be omitted | Leading → `islandMinimal` → `root`; trailing has no fallback |
 | `islandExpandedLeading` / `islandExpandedTrailing` / `islandExpandedCenter` / `islandExpandedBottom` | Dynamic Island expanded regions | If none of the four are defined, `lockScreen` (else `root`) is placed in `Bottom`; if only some are defined the rest stay empty |
-| `menuBar` | macOS app menu bar item (`MenuBarExtra`; WidgetKit has no menuBar family) | `root` |
 
 ### Surface capabilities and graceful degradation
 
@@ -135,13 +134,12 @@ Any **non-root** node may include `when`; when false the node is removed before 
 | `lockScreen` (Live Activity) | Supported (`LiveActivityIntent`, runs in app process; locked device requires unlock) | Supported | No network: cached image or placeholder | Content taller than ~160pt may be truncated by the system; no network; active up to 8h, stays on Lock Screen up to 4h after ending |
 | `islandMinimal` / compact leading & trailing | Not supported → static controls | Not supported → plain text | Cached image or placeholder only | Must fit narrow/limited width (e.g., 28pt circle in landscape); single-line truncation; a whole-activity tap follows the document target if set |
 | expanded Dynamic Island regions | Supported (iOS 17+) | Supported | Cached image or placeholder only | No custom background color; expansion animations ≤2s |
-| `menuBar` | The drop-down offers visible buttons, toggles and the card action | In the drop-down, whole-card target and visible links from `variants.menuBar` or `root` | Placeholder (no network) | Single-line status item |
 
 Degradation rules (automatic, never an error):
 
 - Unsupported interaction: `button` renders as a non-interactive styled label (preserving `disabled` opacity), `toggle` as a static switch, `link` as muted plain text.
 - Unsupported remote images: `image` with `kind: url` renders a neutral placeholder sized by its required frame; missing assets use the same placeholder.
-- Compact surfaces (`island*Compact*`, `islandMinimal`, `menuBar`, `lockScreenInline`, `lockScreenCircular`): `text` without `maxLines` truncates to one line; `lockScreenInline` flattens to a single-line summary.
+- Compact surfaces (`island*Compact*`, `islandMinimal`, `lockScreenInline`, `lockScreenCircular`): `text` without `maxLines` truncates to one line; `lockScreenInline` flattens to a single-line summary.
 - Missing variants use the fallback table above. Missing expanded Dynamic Island regions are omitted.
 - A Live Activity's `content-state` only carries `root`, `data`, `onTap`, `lockScreen` and the seven `island*` variants. Widget, lock screen widget and menu bar variants are stripped and excluded from the 4 KB budget.
 
@@ -150,16 +148,16 @@ Limits and validation:
 - Serialized view ≤32 KB; ≤256 nodes; depth ≤12; ≤24 children per container; ≤16 `params`.
 - Surfaces with `presentations` containing `live_activity`: server measures APNs `content-state` + `attributes` (including filtered `root`, `data`, `onTap`, Lock Screen and island variants). Over 4096 bytes returns `view_too_large_for_live_activity`. Apple limits a Live Activity to 8 hours active + up to 4 hours on the Lock Screen.
 - Unknown `type`/fields, out-of-range enums, missing or type-mismatched bindings, invalid condition types, invalid frames, or missing `image`/`shape` frames return `invalid_view`.
-- Interactions carry either a URL or a server action ID and optional string parameters. The view itself contains no executable code.
+- Interactions carry either a URL or an action ID and optional string parameters. The view itself contains no executable code.
 
 ### Open a URL on tap
 
-For a button or text link, choose **exactly one** target. Use `onTap: {url}` to open a website or an installed app, or `onTap: {actionId, params?}` to run an action in the owning program. Flat `url` or `actionId` with optional `params` also work. Do not mix flat targets with `onTap`. Only actions can have `disabled` and `params`. A `toggle` always uses a flat `actionId`. Use the same `onTap` shape on the view or the notification itself. Omit it to keep the default behavior.
+For a button or text link, choose **exactly one** target. Use `onTap: {url}` to open a website or an installed app, or `onTap: {actionId, params?}` to invoke an action. Flat `url` or `actionId` with optional `params` also work. Do not mix flat targets with `onTap`. Only actions can have `disabled` and `params`. A `toggle` always uses a flat `actionId`. Use the same `onTap` shape on the view or the notification itself. Omit it to keep the default behavior.
 
 For a failed build use the actual run URL. Show a separate retry control only if the program has a matching trigger, handles retries, and the user requested them.
 
 ```js
-const url = "https://github.com/oines/orbipin/actions/runs/" + encodeURIComponent(String(runId));
+const url = "https://github.com/OWNER/REPO/actions/runs/" + encodeURIComponent(String(runId));
 orbipin.notify({key: "failed-" + runId, title: "构建失败", body: "点按查看本次构建", onTap: {url}});
 orbipin.surface.publish({
   key: "ci", title: "构建失败",
@@ -170,7 +168,7 @@ orbipin.surface.publish({
 });
 ```
 
-Use only trusted destinations. Opening a URL does not trigger the program or require any `permissions.http` entry. Use HTTP(S) for websites or the documented scheme of an installed app. The API returns a URL target as `link` and a program action as `button`. A URL button defaults to `secondary`, an action link to `plain`. Older builds can ignore notification and background destinations or render a URL button as an ordinary link. Include an explicit, visible HTTPS link when supporting these builds.
+Use only trusted destinations. Opening a URL does not trigger the program or require any `permissions.http` entry. Use HTTP(S) for websites or the documented scheme of an installed app. The API returns a URL target as `link` and a program action as `button`. A URL button defaults to `secondary`, an action link to `plain`. Include a visible HTTPS link for important destinations.
 
 ```json
 {
@@ -191,7 +189,7 @@ For a user-requested refresh button use `{type: "button", label: "刷新", actio
 
 ### Interactive actions
 
-Use the same `actionId` (1–80 UTF-8 bytes, nonblank) for the control, its action trigger and the `actions` description. Card actions record `action.received` and run the owning program with `ctx.event.payload`. Republish to confirm the new state. A standalone card only records the event. A URL target opens on the device.
+For automations, use the same `actionId` (1–80 UTF-8 bytes, nonblank) for the control, its action trigger and the `actions` description. Card actions record `action.received` and run the owning program with `ctx.event.payload`. Republish to confirm the new state. Static displays only record events. Local widgets dispatch directly to `onAction(ctx)` and reflect the new state on the next render. A URL target opens on the device.
 
 
 ## Card design

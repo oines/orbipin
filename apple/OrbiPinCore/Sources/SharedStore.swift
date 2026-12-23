@@ -21,6 +21,9 @@ public final class SharedStore: @unchecked Sendable {
 
     private let defaults: UserDefaults
     private let lock = NSLock()
+    // Reuse the last decode across action checks. Always re-read the shared
+    // bytes, since another process can change them without changing lastSyncAt.
+    private var decoded: (data: Data, surfaces: [Surface])?
 
     private let credentials: CredentialStore
     private let images: ImageCache?
@@ -103,24 +106,41 @@ public final class SharedStore: @unchecked Sendable {
     }
 
     public func saveSurfaces(_ surfaces: [Surface]) {
+        guard let data = try? JSONEncoder().encode(surfaces) else { return }
         lock.lock()
-        defer { lock.unlock() }
-        if let data = try? JSONEncoder().encode(surfaces) {
-            if self === SharedStore.shared {
-                let ids = Set(surfaces.map(\.id))
-                for previous in decodeLocked() where previous.localWidget != nil && !ids.contains(previous.id) {
-                    WidgetRuntime.discard(previous.id)
-                }
+        let previous = decodeLocked()
+        let device = deviceId
+        defaults.set(data, forKey: Keys.surfaces)
+        decoded = (data, surfaces)
+        lock.unlock()
+        guard self === SharedStore.shared, let device else { return }
+
+        let scripts = surfaces.filter { $0.script != nil }
+        let ids = Set(scripts.map(\.id))
+        let old = Dictionary(previous.filter { $0.script != nil }.map { ($0.id, $0) },
+                             uniquingKeysWith: { _, last in last })
+        for id in old.keys where !ids.contains(id) {
+            WidgetRuntime.discard(id, device: device)
+        }
+
+        // Precompute new or changed definitions off the UI thread. Concurrent
+        // first reads coalesce under the same per-surface file lock.
+        let changed = scripts.filter {
+            $0.isActive && !$0.isPaused && (old[$0.id]?.script != $0.script ||
+                old[$0.id]?.data != $0.data || old[$0.id]?.isPaused == true)
+        }
+        guard !changed.isEmpty else { return }
+        Task.detached(priority: .utility) {
+            for surface in changed where SharedStore.shared.deviceId == device {
+                _ = try? WidgetRuntime.resolve(surface)
             }
-            defaults.set(data, forKey: Keys.surfaces)
         }
     }
 
     public func loadSurfaces() -> [Surface] {
         lock.lock()
         defer { lock.unlock() }
-        guard let data = defaults.data(forKey: Keys.surfaces) else { return [] }
-        return (try? JSONDecoder().decode([Surface].self, from: data)) ?? []
+        return decodeLocked()
     }
 
     public func activeSurfaces() -> [Surface] {
@@ -142,11 +162,12 @@ public final class SharedStore: @unchecked Sendable {
 
     public func removeSurface(id: String) {
         lock.lock()
-        defer { lock.unlock() }
         var list = decodeLocked()
-        if self === SharedStore.shared { WidgetRuntime.discard(id) }
+        let device = deviceId
         list.removeAll { $0.id == id }
         encodeLocked(list)
+        lock.unlock()
+        if self === SharedStore.shared, let device { WidgetRuntime.discard(id, device: device) }
     }
 
     // MARK: - Lifecycle
@@ -162,12 +183,13 @@ public final class SharedStore: @unchecked Sendable {
     }
 
     public func clearAll() {
-        if self === SharedStore.shared { WidgetRuntime.clear() }
         clearCredentials()
+        if self === SharedStore.shared { WidgetRuntime.clear() }
         images?.clear()
         lock.lock()
         defer { lock.unlock() }
         defaults.removeObject(forKey: Keys.surfaces)
+        decoded = nil
         defaults.removeObject(forKey: Keys.lastSyncAt)
     }
 
@@ -182,8 +204,15 @@ public final class SharedStore: @unchecked Sendable {
     }
 
     private func decodeLocked() -> [Surface] {
-        guard let data = defaults.data(forKey: Keys.surfaces) else { return [] }
-        return (try? JSONDecoder().decode([Surface].self, from: data)) ?? []
+        guard let data = defaults.data(forKey: Keys.surfaces) else {
+            decoded = nil
+            return []
+        }
+        if let decoded, decoded.data == data { return decoded.surfaces }
+        decoded = nil
+        guard let list = try? JSONDecoder().decode([Surface].self, from: data) else { return [] }
+        decoded = (data, list)
+        return list
     }
 
     private func encodeLocked(_ surfaces: [Surface]) {

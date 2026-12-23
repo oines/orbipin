@@ -73,6 +73,15 @@ func (i *isolated) connect(ctx context.Context, run func(context.Context, *sandb
 type execution struct {
 	RunSpec
 	DeadlineMS int64
+	Render     *renderTask `json:",omitempty"`
+}
+
+// The surface interpreter has no automation host, program grants, device
+// state or action bridge. Data is transported verbatim, even for escaped JSON.
+type renderTask struct {
+	Script string
+	Data   []byte
+	Now    int64
 }
 
 type call struct {
@@ -88,9 +97,14 @@ type reply struct {
 }
 
 func (i *isolated) run(ctx context.Context, spec RunSpec, host Host) error {
+	return i.execute(ctx, execution{RunSpec: spec}, host, nil)
+}
+
+func (i *isolated) execute(ctx context.Context, spec execution, host Host, rendered *json.RawMessage) error {
 	return i.connect(ctx, func(ctx context.Context, w *sandbox.Wire) error {
 		deadline, _ := ctx.Deadline()
-		body, err := json.Marshal(execution{RunSpec: spec, DeadlineMS: deadline.UnixMilli()})
+		spec.DeadlineMS = deadline.UnixMilli()
+		body, err := json.Marshal(spec)
 		if err != nil {
 			return err
 		}
@@ -109,8 +123,18 @@ func (i *isolated) run(ctx context.Context, spec RunSpec, host Host) error {
 			if kind == sandbox.WorkerExit && len(data) == 0 {
 				return sandbox.ErrWorkerExit
 			}
+			if kind == sandbox.Rendered {
+				if rendered == nil || n != 0 || len(data) == 0 || len(data) > sandbox.MaxRenderBytes {
+					return sandbox.ErrProtocol
+				}
+				*rendered = data
+				return nil
+			}
 			if kind == sandbox.Finish {
 				if len(data) == 0 {
+					if rendered != nil {
+						return sandbox.ErrProtocol
+					}
 					return nil
 				}
 				return errors.New(string(data[:min(len(data), 2048)]))

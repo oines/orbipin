@@ -89,9 +89,6 @@ func (p *painter) measure(n Node, width int) *box {
 	case "divider":
 		b.flexX = true
 		b.h = 2
-	case "canvas", "path":
-		b.flexX = true
-		b.h = 2 * 72
 	case "progress", "gauge", "sparkline":
 		b.flexX = true
 		b.h = 12
@@ -112,7 +109,7 @@ func (p *painter) measure(n Node, width int) *box {
 			b.w = 54
 		}
 		b.h = b.w
-	case "shape", "widgetShape", "image":
+	case "shape", "image":
 	default:
 		b.px = 2 * map[string]int{"largeTitle": 34, "title": 28, "headline": 17, "subheadline": 15, "body": 17, "callout": 16, "footnote": 13, "caption": 12, "code": 14}[str(n, "style")]
 		if b.px == 0 {

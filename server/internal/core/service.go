@@ -48,7 +48,7 @@ func New(st *store.Store, b *bus.Bus, apnsClient *apns.Client, rt *runtime.Engin
 		PublicURL: strings.TrimRight(publicURL, "/"),
 		online:    map[string]int{},
 	}
-	s.delivery = &dispatcher{db: st, push: apnsClient, online: s.IsDeviceOnline, record: s.recordEvent, signal: make(chan struct{}, 1)}
+	s.delivery = &dispatcher{db: st, push: apnsClient, online: s.IsDeviceOnline, record: s.recordEvent, signal: make(chan struct{}, 1), requestsChanged: s.RequestsChanged}
 	return s
 }
 
@@ -62,7 +62,7 @@ func NewScoped(st *store.Store, presence Presence, apnsClient *apns.Client, rt *
 		OnWakeDelivery: onWakeDelivery,
 		presence:       presence,
 	}
-	s.delivery = &dispatcher{db: st, push: apnsClient, online: s.IsDeviceOnline, record: s.recordEvent}
+	s.delivery = &dispatcher{db: st, push: apnsClient, online: s.IsDeviceOnline, record: s.recordEvent, requestsChanged: s.RequestsChanged}
 	return s
 }
 

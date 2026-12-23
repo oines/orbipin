@@ -161,12 +161,8 @@ func TestHostedDeviceRequests(t *testing.T) {
 	if _, raw := e.raw("GET", base+"/events", other, nil); strings.Contains(string(raw), "private-device-result") {
 		t.Fatal("shared log contained request data")
 	}
-	// Only remote operations may create requests, including after the
-	// system catalog starts advertising local capabilities.
-	local := e.mustStatus(200, "GET", caps+"/device", agent, nil)
-	if local["request"] != nil || local["operations"].(map[string]any)["device.info"].(map[string]any)["available"] != false {
-		t.Fatal("advertised local API as remote")
-	}
+	// The public catalog describes only operations a device can approve.
+	e.mustStatus(404, "GET", caps+"/device", agent, nil)
 	e.mustStatus(400, "POST", requests, agent, map[string]any{"type": "device.info", "reason": "x", "key": "local"})
 	for _, auth := range []string{manager, otherPhone} {
 		e.mustStatus(204, "POST", device+"/register", auth, map[string]any{"version": 2, "kinds": []string{"timer.start"}, "quick": []string{"timer.start"}})

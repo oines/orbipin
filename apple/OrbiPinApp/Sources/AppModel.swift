@@ -6,8 +6,7 @@ import WidgetKit
 final class AppModel {
     let session: DeviceSession
     let requests: RequestInbox
-    private let liveActivities = LiveActivityManager()
-    private let notifications = NotificationAuthorization()
+    private let liveActivities = ProcessInfo.processInfo.isiOSAppOnMac ? nil : LiveActivityManager()
 
     init() {
         let session = DeviceSession()
@@ -17,12 +16,12 @@ final class AppModel {
 
         session.onSurfacesReplaced = { [weak self] surfaces in
             WidgetCenter.shared.reloadTimelines(ofKind: "OrbiPinSurface")
-            self?.liveActivities.reconcile(activeSurfaces: surfaces)
+            self?.liveActivities?.reconcile(activeSurfaces: surfaces)
         }
         session.onRevoked = { [weak self] in
             self?.requests.reset()
             WidgetCenter.shared.reloadTimelines(ofKind: "OrbiPinSurface")
-            Task { await self?.liveActivities.stopAndEndAll() }
+            Task { await self?.liveActivities?.stopAndEndAll() }
         }
         PushRegistrar.shared.onToken = { [weak self] hex in
             Task { @MainActor [weak self] in
@@ -35,29 +34,23 @@ final class AppModel {
 
     func observeActivityTokens() {
         guard session.isSignedIn else { return }
-        liveActivities.start()
+        liveActivities?.start()
     }
 
     func start() async {
         guard session.isSignedIn else { return }
         observeActivityTokens()
         guard UIApplication.shared.applicationState == .active else { return }
-        liveActivities.enterForeground()
+        liveActivities?.enterForeground()
         session.start()
         PushRegistrar.shared.register()
-        // Alert authorization must never gate widget or Live Activity registration.
-        Task {
-            await notifications.requestIfNeeded {
-                session.isSignedIn && UIApplication.shared.applicationState == .active
-            }
-        }
         await uploadPendingPushTokens()
     }
 
     func enterBackground() {
         // Resident token observers remain useful. A connected WebSocket,
         // however, tells the service a foreground start is still possible.
-        liveActivities.enterBackground()
+        liveActivities?.enterBackground()
         session.stopForegroundSync()
     }
 
@@ -65,7 +58,7 @@ final class AppModel {
         requests.reset()
         if session.isSignedIn { session.disconnect() }
         WidgetCenter.shared.reloadTimelines(ofKind: "OrbiPinSurface")
-        await liveActivities.stopAndEndAll()
+        await liveActivities?.stopAndEndAll()
     }
 
     // MARK: - Push tokens

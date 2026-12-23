@@ -74,48 +74,133 @@ func run(ctx context.Context, root string) error {
 	if err := os.Chmod(socket, 0660); err != nil {
 		return err
 	}
-	s := supervisor{command: func(ctx context.Context) *exec.Cmd {
+	s := supervisor{state: state, command: func(ctx context.Context, root string) *exec.Cmd {
 		var id [16]byte
 		rand.Read(id[:])
-		cmd := exec.CommandContext(ctx, runsc, "--root="+state, "--rootless=true", "--ignore-cgroups=true",
+		cmd := exec.CommandContext(ctx, runsc, "--root="+root, "--rootless=true", "--ignore-cgroups=true",
 			"--network=none", "--platform=systrap", "--directfs=false", "run", "op-"+hex.EncodeToString(id[:]))
 		cmd.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "HOME=/", "GOMAXPROCS=1", "TZ=UTC"}
 		return cmd
 	}, startup: 5 * time.Second, execution: 10 * time.Second}
+	// Older units have no delegated subtree. They must continue to rely
+	// on systemd to reap the entire service after an abnormal runsc exit.
+	if os.Getenv("ORBIPIN_SLOT_CGROUPS") == "1" {
+		s.newGroup = newSlotGroup
+	}
 	return s.serve(ctx, l)
 }
 
+type slotGroup interface {
+	assign(*exec.Cmd)
+	reset() error
+	close() error
+}
+
 type supervisor struct {
-	command            func(context.Context) *exec.Cmd
+	state              string
+	newGroup           func() (slotGroup, error)
+	command            func(context.Context, string) *exec.Cmd
 	startup, execution time.Duration
 }
 
 func (s supervisor) serve(parent context.Context, l net.Listener) error {
 	ctx, abort := context.WithCancelCause(parent)
 	defer abort(nil)
+	// A single acceptor owns the listener. An idle worker can now be
+	// cancelled without closing the sockets of the other execution slots.
+	incoming := make(chan net.Conn)
 	var slots sync.WaitGroup
+	slots.Go(func() {
+		for {
+			conn, err := l.Accept()
+			if err != nil {
+				abort(err)
+				return
+			}
+			select {
+			case incoming <- conn:
+			case <-ctx.Done():
+				conn.Close()
+				return
+			}
+		}
+	})
 	for range sandbox.ExecutionSlots {
 		slots.Go(func() {
-			for ctx.Err() == nil {
-				if err := s.serveOne(ctx, abort, l); err != nil {
-					abort(err)
-					return
-				}
+			if err := s.runSlot(ctx, incoming); err != nil {
+				abort(err)
 			}
 		})
 	}
 	<-ctx.Done()
-	// Interrupt all pending Accept calls. Existing handshakes and active
-	// exchanges own their connections and close them on cancellation.
 	l.Close()
 	slots.Wait()
+	// NotifyContext uses a signal-specific cause on normal shutdown. Keep
+	// that distinct from supervisor faults such as failed worker cleanup.
+	if parent.Err() != nil {
+		return parent.Err()
+	}
 	return context.Cause(ctx)
 }
 
-func (s supervisor) serveOne(ctx context.Context, abort context.CancelCauseFunc, l net.Listener) error {
-	child, cancel := context.WithCancel(ctx)
-	defer cancel()
-	cmd := s.command(child)
+func (s supervisor) runSlot(ctx context.Context, incoming <-chan net.Conn) error {
+	delay := 100 * time.Millisecond
+	for ctx.Err() == nil {
+		// A replacement child can be killed on entry into a previously
+		// killed cgroup. The slot survives, but each process tree gets a
+		// new group, created only after its predecessor has been removed.
+		var group slotGroup
+		root := s.state
+		if s.newGroup != nil {
+			var err error
+			if group, err = s.newGroup(); err != nil {
+				return err
+			}
+			// A killed runsc can leave sockets, locks and state behind.
+			// Isolate its root so cleanup never touches another worker.
+			if root, err = os.MkdirTemp(s.state, "runsc-"); err != nil {
+				return errors.Join(err, group.close())
+			}
+		}
+		attempt, stop := context.WithCancelCause(ctx)
+		cmd := s.command(attempt, root)
+		if group != nil {
+			group.assign(cmd)
+		}
+		err := s.serveOne(attempt, stop, cmd, incoming)
+		stop(nil)
+		if group != nil {
+			// Never accept a replacement until the previous process tree
+			// has gone, including descendants that kept a pipe open.
+			if cleanupErr := errors.Join(group.reset(), group.close()); cleanupErr != nil {
+				return cleanupErr
+			}
+			if cleanupErr := os.RemoveAll(root); cleanupErr != nil {
+				return cleanupErr
+			}
+		}
+		if ctx.Err() != nil {
+			return nil
+		}
+		if err == nil {
+			delay = 100 * time.Millisecond
+			continue
+		}
+		if group == nil || cmd.Process == nil {
+			return err
+		}
+		log.Printf("restarting isolated sandbox slot: %v", err)
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(delay):
+			delay = min(2*time.Second, 2*delay)
+		}
+	}
+	return nil
+}
+
+func (s supervisor) serveOne(ctx context.Context, stopSlot context.CancelCauseFunc, cmd *exec.Cmd, incoming <-chan net.Conn) (result error) {
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return err
@@ -140,29 +225,31 @@ func (s supervisor) serveOne(ctx context.Context, abort context.CancelCauseFunc,
 	go func() {
 		exitErr = cmd.Wait()
 		if !assigned.Load() {
-			abort(errors.New("prewarmed sandbox worker exited"))
+			stopSlot(errors.New("prewarmed sandbox worker exited"))
 		}
 		close(done)
 	}()
 	defer func() {
-		cancel()
+		if cause := context.Cause(ctx); cause != nil {
+			result = cause
+		}
+		stopSlot(nil)
 		<-done
 	}()
-	// A surviving descendant could retain a pipe until systemd tears down
-	// the cgroup. Do not let it delay shutdown of the other slots.
+	// A surviving descendant could retain a pipe until group cleanup.
 	stop := context.AfterFunc(ctx, func() {
 		stdin.Close()
 		stdout.Close()
 	})
 	defer stop()
 	worker := &sandbox.Wire{In: stdout, Out: stdin}
-	timeout := func() { abort(errors.New("worker watchdog timeout")) }
+	timeout := func() { stopSlot(errors.New("worker watchdog timeout")) }
 	warm := time.AfterFunc(s.startup, timeout)
 	err = worker.ReadReady()
 	if !warm.Stop() || err != nil {
 		return errors.New("runsc worker failed to start")
 	}
-	client, spec, err := next(ctx, l)
+	client, spec, err := next(ctx, incoming)
 	if err != nil {
 		return err
 	}
@@ -189,18 +276,18 @@ func (s supervisor) serveOne(ctx context.Context, abort context.CancelCauseFunc,
 		if errors.As(err, &exit) && ctx.Err() == nil {
 			_ = (&sandbox.Wire{Out: client}).Write(sandbox.WorkerExit, nil)
 		}
-		// An abnormal runsc exit cannot guarantee its children are gone.
-		// Stop the group before accepting further work in this unit.
 		return err
 	}
 	return nil
 }
 
-func next(ctx context.Context, l net.Listener) (net.Conn, []byte, error) {
+func next(ctx context.Context, incoming <-chan net.Conn) (net.Conn, []byte, error) {
 	for ctx.Err() == nil {
-		conn, err := l.Accept()
-		if err != nil {
-			return nil, nil, err
+		var conn net.Conn
+		select {
+		case <-ctx.Done():
+			return nil, nil, ctx.Err()
+		case conn = <-incoming:
 		}
 		stop := context.AfterFunc(ctx, func() { conn.Close() })
 		client := &sandbox.Wire{In: conn, Out: conn}

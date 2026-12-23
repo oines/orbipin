@@ -8,7 +8,20 @@ import (
 	"time"
 
 	"github.com/orbipin/orbipin/server/internal/sandbox"
+	"github.com/orbipin/orbipin/server/internal/surfacejs"
 )
+
+// RenderSurface returns one initial document. Hosted engines never fall back
+// to local execution, even if the supervisor is unavailable.
+func (e *Engine) RenderSurface(ctx context.Context, source string, data json.RawMessage, now int64) (json.RawMessage, error) {
+	if e.remote == nil {
+		return surfacejs.RenderContext(ctx, source, data, nil, now)
+	}
+	var result json.RawMessage
+	task := &renderTask{Script: source, Data: data, Now: now}
+	err := e.remote.execute(ctx, execution{Render: task}, nil, &result)
+	return result, err
+}
 
 // RunOnce is the guest entrypoint. It never reads a second script, even on
 // errors. Process exit discards the module, JS runtime and all input data.
@@ -29,7 +42,16 @@ func RunOnce(in io.Reader, out io.Writer) error {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	var message []byte
-	if err := New().Run(ctx, spec.RunSpec, guest{w}); err != nil {
+	if task := spec.Render; task != nil {
+		var rendered json.RawMessage
+		rendered, err = surfacejs.RenderContext(ctx, task.Script, task.Data, nil, task.Now)
+		if err == nil {
+			return w.Write(sandbox.Rendered, rendered)
+		}
+	} else {
+		err = New().Run(ctx, spec.RunSpec, guest{w})
+	}
+	if err != nil {
 		message = []byte(err.Error())
 		message = message[:min(len(message), 2048)]
 		if len(message) == 0 {

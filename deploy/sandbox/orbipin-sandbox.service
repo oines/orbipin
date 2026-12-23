@@ -17,6 +17,8 @@ ProtectSystem=strict
 PrivateTmp=yes
 PrivateNetwork=yes
 LimitCORE=0
+Delegate=yes
+Environment=ORBIPIN_SLOT_CGROUPS=1
 MemoryMax=256M
 MemorySwapMax=0
 CPUQuota=90%

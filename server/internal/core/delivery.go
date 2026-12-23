@@ -42,12 +42,13 @@ type pushSender interface {
 }
 
 type dispatcher struct {
-	db      *store.Store
-	push    pushSender
-	online  func(string) bool
-	record  func(model.Event) model.Event
-	signal  chan struct{}
-	drainMu sync.Mutex
+	db              *store.Store
+	push            pushSender
+	online          func(string) bool
+	record          func(model.Event) model.Event
+	requestsChanged func()
+	signal          chan struct{}
+	drainMu         sync.Mutex
 }
 
 func (s *Service) wakeDelivery() {

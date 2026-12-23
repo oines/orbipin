@@ -13,17 +13,15 @@ import (
 // Both the public reference and input validation use this catalog. A client
 // advertises only those operations it can actually present on this OS.
 type DeviceOperation struct {
-	Group       string            `json:"group"`
-	Params      map[string]string `json:"params"`
-	Required    []string          `json:"required,omitempty"`
-	Batch       bool              `json:"batch"`
-	Notes       string            `json:"notes,omitempty"`
-	Remote      bool              `json:"remote"`
-	Local       bool              `json:"local"`
-	Foreground  bool              `json:"foreground"`
-	Permission  string            `json:"permission,omitempty"`
-	MinIOS      string            `json:"minIOS"`
-	Unavailable string            `json:"unavailable,omitempty"`
+	Group      string            `json:"group"`
+	Params     map[string]string `json:"params"`
+	Required   []string          `json:"required,omitempty"`
+	Batch      bool              `json:"batch"`
+	Notes      string            `json:"notes,omitempty"`
+	Remote     bool              `json:"remote"`
+	Foreground bool              `json:"foreground"`
+	Permission string            `json:"permission,omitempty"`
+	MinIOS     string            `json:"minIOS"`
 }
 
 var DeviceOperations = deviceOperations()
@@ -37,7 +35,7 @@ func deviceOperations() map[string]DeviceOperation {
 			group += "s"
 		}
 		op := DeviceOperation{Group: group, Params: map[string]string{}, Batch: batch, Notes: notes,
-			Local: true, Remote: true, Permission: group, MinIOS: "17"}
+			Remote: true, Permission: group, MinIOS: "17"}
 		if group == "alarms" || group == "timers" {
 			op.Permission, op.MinIOS = "alarms", "26"
 		}

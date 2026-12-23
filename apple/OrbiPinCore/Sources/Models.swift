@@ -12,28 +12,12 @@ public enum SurfaceStatus: String, Codable, Hashable, Sendable {
     case ended
 }
 
-public struct LocalWidgetDefinition: Codable, Hashable, Sendable {
-    public var source: String
-    public var data: JSONValue
-    public var hosts: [String]
-    public var operations: [String]
-    public var detail: Bool
-    public var automationId: String?
-
-    public init(source: String, data: JSONValue = .object([:]), hosts: [String] = [],
-                operations: [String] = [], detail: Bool = false, automationId: String? = nil) {
-        self.source = source
-        self.data = data
-        self.hosts = hosts
-        self.operations = operations
-        self.detail = detail
-        self.automationId = automationId
-    }
-}
-
 public struct Surface: Codable, Equatable, Hashable, Identifiable, Sendable {
     public var id: String
-    public var localWidget: LocalWidgetDefinition?
+    /// A script owns all actions on this surface. Its device state never
+    /// appears in either the server's fallback view or this input data.
+    public var script: String?
+    public var data: JSONValue?
     public var programId: String?
     public var key: String?
     public var title: String
@@ -69,7 +53,9 @@ public struct Surface: Codable, Equatable, Hashable, Identifiable, Sendable {
         expiresAt: String? = nil,
         createdAt: String,
         updatedAt: String,
-        endedAt: String? = nil
+        endedAt: String? = nil,
+        script: String? = nil,
+        data: JSONValue? = nil
     ) {
         self.id = id
         self.programId = programId
@@ -83,10 +69,12 @@ public struct Surface: Codable, Equatable, Hashable, Identifiable, Sendable {
         self.createdAt = createdAt
         self.updatedAt = updatedAt
         self.endedAt = endedAt
+        self.script = script
+        self.data = data
     }
 
     public var supportsWidget: Bool { isVisible(in: .widget) && presentations.contains(.widget) }
-    public var supportsLiveActivity: Bool { isVisible(in: .liveActivity) && presentations.contains(.liveActivity) }
+    public var supportsLiveActivity: Bool { script == nil && isVisible(in: .liveActivity) && presentations.contains(.liveActivity) }
     public var hasLiveActivityVariants: Bool {
         guard let v = view.variants else { return false }
         return v.lockScreen != nil || v.islandMinimal != nil ||
@@ -288,7 +276,6 @@ public struct LiveActivityRegistration: Codable, Equatable, Sendable {
 }
 
 public struct ActionRequest: Codable, Equatable, Sendable {
-    public var widgetVersion: Int?
     public var surfaceId: String
     public var actionId: String
     public var params: [String: String]?

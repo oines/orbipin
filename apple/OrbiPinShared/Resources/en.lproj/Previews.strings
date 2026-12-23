@@ -4,7 +4,7 @@
 "locations.activity" = "Live Activities and Dynamic Island";
 "resume" = "Resume display";
 "program.disabled" = "Automation disabled";
-"edit.prompt %@" = "Please edit my OrbiPin widget %@ and keep its data and links. I’d like to…";
+"edit.prompt %@" = "Edit my existing OrbiPin widget %@, keeping its data and progress. I’d like to…";
 "delete" = "Delete Widget";
 "delete.title" = "Delete this widget?";
 "delete.note" = "This permanently deletes the widget from all devices.";
@@ -27,15 +27,10 @@
 "islandExpandedBottom" = "Expanded";
 "latest.layout" = "Not currently active — showing latest layout";
 "edit.output %@ %@" = "Please edit my OrbiPin widget %@, published by automation %@, keeping its data and links. I’d like to…";
-"delete.linked" = "This permanently deletes the widget from all devices. The linked automation will keep running.";
-"access" = "Widget Access";
-"access.none" = "No additional access needed";
-"access.system" = "System permissions";
-"access.operations" = "Capabilities";
 "appearance" = "Appearance";
 "light" = "Light";
 "dark" = "Dark";
 "readonly" = "Buttons are inactive in this preview.";
-"detail" = "In-App Details";
-"edit.local %@" = "Read my OrbiPin widget at /api/v1/widgets/%@ and update it in place, keeping its data and links. I’d like to…";
 "delete.output" = "Removes this widget on all devices. Its automation keeps running and can still update other widgets. This one stays removed.";
+"live" = "Controls here perform real actions.";
+"pause" = "Pause Display";

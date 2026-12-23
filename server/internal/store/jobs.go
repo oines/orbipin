@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strings"
 
 	"github.com/orbipin/orbipin/server/internal/model"
 )
@@ -17,6 +18,15 @@ type EnqueueJobData struct {
 	RunAtMs        int64
 	ExpiresAtMs    *int64
 	MaxAttempts    int
+}
+
+// The idempotency key must stay stable across a deployment. Keep the
+// originating version beside the event instead, out of the JS payload.
+const surfaceActionPrefix = "action:"
+
+type surfaceAction struct {
+	VersionID string          `json:"versionId"`
+	Payload   json.RawMessage `json:"payload"`
 }
 
 // EnqueueJob inserts a job unless its idempotency key already exists.
@@ -49,6 +59,25 @@ func (s *Store) EnqueueActions(batch []EnqueueJobData) ([]string, error) {
 	defer tx.Rollback()
 	ids := make([]string, 0, len(batch))
 	for _, data := range batch {
+		if data.Kind == "action" {
+			var action surfaceAction
+			err = tx.QueryRow(`SELECT v.id FROM program_versions v
+				JOIN programs p ON p.id=v.program_id AND p.enabled=1
+				JOIN triggers t ON t.program_id=p.id AND t.enabled=1
+				WHERE p.id=? AND t.id=? AND t.kind='action'
+				ORDER BY v.version DESC LIMIT 1`, data.ProgramID, data.TriggerID).Scan(&action.VersionID)
+			if errors.Is(err, sql.ErrNoRows) {
+				return nil, ErrProgramChanged
+			}
+			if err != nil {
+				return nil, err
+			}
+			action.Payload = data.Payload
+			data.Payload, err = json.Marshal(action)
+			if err != nil {
+				return nil, err
+			}
+		}
 		id, _, err := enqueueJob(tx, data)
 		if err != nil {
 			return nil, err
@@ -145,6 +174,15 @@ func scanJob(row rowScanner) (*model.Job, error) {
 		return nil, err
 	}
 	j.Payload = json.RawMessage(payload)
+	if j.Kind == "action" && strings.HasPrefix(j.IdempotencyKey, surfaceActionPrefix) {
+		var action surfaceAction
+		if err := json.Unmarshal(j.Payload, &action); err != nil {
+			return nil, err
+		}
+		if action.VersionID != "" {
+			j.ActionVersionID, j.Payload = action.VersionID, action.Payload
+		}
+	}
 	if triggerID.Valid {
 		j.TriggerID = &triggerID.String
 	}

@@ -1,10 +1,10 @@
 # OrbiPin Apple 客户端
 
-iPhone、iPad 和 Mac 共享同一套程序、卡片和 Agent 授权。自动化在云端执行。独立小组件使用本机 QuickJS 和 SwiftUI，交互状态留在当前设备。系统能力与签名见[操作目录](../docs/system-apis.md)。
+iPhone 和 iPad 共享一套程序、卡片和 Agent 授权。Apple 芯片 Mac 直接运行同一款 iOS/iPadOS App。工程只发布 iOS 主 App 和小组件扩展，Mac 没有单独的菜单栏入口。所有布局使用 View v2，云端自动化和本机交互分别执行。
 
 ## 登录和退出
 
-首次打开时点“通过 Apple 登录”。同一 Apple 账号可在 iPhone、iPad 和 Mac 访问同一个工作区，无需配对或指定服务端。默认服务地址为 `https://orbipin.oines.dev`。旧版自托管凭据不会发送给托管服务，也不会迁移旧工作区的数据。
+首次打开时点“通过 Apple 登录”。同一 Apple 账号可在 iPhone、iPad 和 Apple 芯片 Mac 访问同一个工作区，无需配对或指定服务端。默认服务地址为 `https://orbipin.oines.dev`。旧版自托管凭据不会发送给托管服务，也不会迁移旧工作区的数据。
 
 - 添加设备只需在新设备登录。通过“设置 → 设备”给设备改名或移除其他设备。
 - 在“设置”退出登录，当前设备和小组件会清除本机登录信息及卡片缓存，其他设备不变。离线时可只清除本机数据，之后需要在设备列表中移除旧记录。
@@ -12,47 +12,48 @@ iPhone、iPad 和 Mac 共享同一套程序、卡片和 Agent 授权。自动化
 
 ## 首页
 
-从「＋」接入 Agent、复制创建指令或体验示例。在「我的小组件」右上角点排序按钮，进入列表调整顺序，点卡片上的按钮操作，点标题进入详情，点「···」预览、管理或直接删除。旧版自动化输出也可以单独删除。自动化按运行条件分组说明，每项都有自己的记录、权限与凭据。设备请求留在首页直至处理或失效。[请求与通知](../docs/requests.md)说明跨设备执行规则。
+登录前点「先试玩示例」，无需网络即可试用四个小组件。登录后从「＋」接入 Agent、复制创建指令或添加示例。在「我的小组件」直接使用按钮和开关，点标题进入小组件页。顶部可切换尺寸和明暗外观。桌面小组件的控件会执行实际操作，锁屏和实时活动样式仅供预览。往下可查看添加步骤、修改展示位置、进入来源自动化、复制给 Agent 的修改指令或删除。也可以长按首页卡片删除。
+
+自动化按运行条件分组说明，每项都有自己的记录、权限与凭据。系统日历、提醒事项、位置与 AlarmKit 通过主 App 的[设备请求](../docs/requests.md)处理。Mac 上可管理卡片和自动化，设备请求由符合条件的 iPhone 或 iPad 领取。
 
 ## 哪些操作会影响其他设备
 
 | 操作 | 影响 |
 | --- | --- |
 | 停用程序 | 暂停运行和展示，保留程序和卡片 |
-| 删除程序 | 永久删除程序和直接发布的内容，停止通知，向它订阅数据的独立小组件保留 |
+| 删除程序 | 永久删除程序和直接发布的内容，停止通知。独立小组件保持不变 |
 | 删除独立卡片 | 从所有设备删除这张卡片 |
 | 更改展示位置 | 所有设备同步。全部关闭后只在 App 内查看 |
-| 固定 Mac 菜单栏卡片 | 只改变这台 Mac 的选择 |
-| 添加系统小组件 | 在各设备的主屏幕或桌面手动添加 OrbiPin，再编辑小组件选择卡片 |
+| 调整首页顺序 | 只改变当前设备的排序 |
+| 添加系统小组件 | 在 iPhone 或 iPad 的主屏幕手动添加 OrbiPin，再编辑小组件选择卡片 |
 
 「设置」提供 Agent、设备和凭据的管理入口。运行记录在各自的自动化详情里。吊销 Agent 后，已创建的程序仍可运行。凭据值保存后无法回读。修改脚本或权限后，需要重新授权程序使用凭据。
 
 ## 开发与验证
 
-最低系统为 iOS 17、macOS 14。在仓库的 `apple/` 目录执行以下命令。工程定义在 `project.yml`，变更目标、源文件或资源后用 XcodeGen 重新生成工程。
+App 最低支持 iOS 17 和 iPadOS 17。macOS 上的[离线预览工具](OrbiPinRender/README.md)单独通过 Swift Package Manager 构建。在仓库的 `apple/` 目录执行以下命令。工程定义在 `project.yml`，变更目标、源文件或资源后用 XcodeGen 重新生成工程。
 
 ```sh
 xcodegen generate
 xcodebuild -project OrbiPin.xcodeproj -scheme OrbiPin \
   -destination 'generic/platform=iOS Simulator' build CODE_SIGN_IDENTITY=-
-xcodebuild -project OrbiPin.xcodeproj -scheme OrbiPinMac \
-  -destination 'platform=macOS' test CODE_SIGNING_ALLOWED=NO
 ```
 
 iOS 测试使用 `OrbiPin` scheme 和本机已安装的模拟器。共享测试覆盖登录与账号删除协议、钥匙串故障、私有凭据隔离、并发同步、布局降级和动作构造。Apple 账号登录、APNs 送达、系统小组件和灵动岛交互还需要在支持的设备上验证。
 
-真机签名需为 `OrbiPinApp`、`OrbiPinWidgets`、`OrbiPinMac`、`OrbiPinMacWidgets` 选择开发团队，并配置相应 Bundle ID 和共享 App Group `group.com.orbipin.app`。iOS 推送通过 `APS_ENVIRONMENT` 区分 Debug 的 `development` 与 Release 的 `production`。
+真机签名需为 `OrbiPinApp` 和 `OrbiPinWidgets` 选择开发团队，并配置相应 Bundle ID 和共享 App Group `group.com.orbipin.app`。iOS 推送通过 `APS_ENVIRONMENT` 区分 Debug 的 `development` 与 Release 的 `production`。
 
 ### 代码分工
 
 | 路径 | 职责 |
 | --- | --- |
 | `OrbiPinCore/Sources` | 协议模型、登录与管理客户端、Keychain、设备会话、快照合并、卡片分组、布局选择 |
-| `OrbiPinShared` | 双端共享的首页、详情、设置、程序管理与中英文资源 |
+| `OrbiPinShared` | 首页、小组件页、设置、程序管理与中英文资源 |
 | `OrbiPinUI/Sources` | 原生节点渲染、色彩和排版、SF Symbol 回退、交互控件与紧凑布局 |
-| `OrbiPinApp/Sources`、`OrbiPinMac/Sources` | iOS 实时活动与推送，Mac 窗口和菜单栏 |
-| `OrbiPinWidgets`、`OrbiPinMacWidgets`、`OrbiPinIntents` | 小组件时间线、Live Activity、按钮和开关对应的 App Intent |
-| `OrbiPinCore/Tests` | iOS 和 Mac 共享单元测试 |
+| `OrbiPinApp/Sources` | 实时活动、推送和经过审批的设备请求 |
+| `WidgetEngine`、`OrbiPinCore/Sources/WidgetRuntime.swift` | 本机脚本执行、View v2 校验和跨进程缓存 |
+| `OrbiPinWidgets`、`OrbiPinIntents` | 小组件时间线、Live Activity、按钮和开关对应的 App Intent |
+| `OrbiPinCore/Tests` | 协议、运行时和设备请求测试 |
 
 ### 凭据、同步与展示
 
@@ -64,12 +65,20 @@ WebSocket 推送更新，重连或收到 `cards.changed` 后用 `GET /api/v1/dev
 
 系统展示优先使用专用变体。缺少布局或空间不足时，`CompactLayout` 与 `OrbiPinFittingView` 选择图标、计时器或短摘要。iOS 26 起可通过 `WidgetPushHandler` 登记小组件推送。实时活动只携带必要的视图子集，保留原始绑定以控制载荷大小。详见 [Apple 展示能力](../docs/apple-capabilities.md)。
 
-本机按钮直接触发本地 onAction。明确指定的云端按钮和实时活动按钮以原始 `surfaceId` 和 `actionId` 提交动作。HTTP 202 表示服务器已收到请求。匹配的程序负责处理动作并更新卡片，Skill 不会自动唤起聊天中的 Agent。字段和授权范围见[协议](../protocol/README.md)。
+中号 v2 小组件先尝试原布局，空间不足时优先减少留白，再考虑摘要。辅助功能大字号保留原有降级策略。Go 预览仅用于估算，不能据此判断 WidgetKit 最终会选中哪一档布局。
+
+### 小组件按钮与本机进度
+
+带有 `script` 的独立小组件，其动作全部交给本机处理。桌面与锁屏小组件通过扩展内的 `WidgetExtensionActionIntent` 执行，App 内按钮调用同一套运行时。每次点击在新建的 QuickJS 实例中先调用同步的 `onAction(ctx)`，再调用一次 `render(ctx)` 得到完整的 View v2。渲染失败会保留上次提交的进度和视图。脚本无法调用系统操作、发起网络请求或使用远程图片。用户主动点开的 URL 另由系统处理。
+
+缓存按设备和展示面分开存放，状态和所有尺寸的视图一起原子写入 App Group。同设备上的 App 和扩展共用一份进度。首次安装、脚本或输入更新、缺失缓存或倒计时到期时才需要重建，切换尺寸和外观可直接读取。点击提交后 10 秒内的时间线请求优先用本机结果。WidgetKit 不提供刷新原因，期间合并送达的云端更新可能延后到下一轮同步。常规时间线和编辑小组件时仍会联网同步定义。
+
+不带脚本的卡片由原始 `surfaceId` 和 `actionId` 定位云端动作。HTTP 202 表示已接收，`triggered` 表示是否已排队。实时活动使用单独的 `LiveActivityIntent`，在 App 进程中提交动作。实时活动不能携带本地脚本。详见[视图与动作协议](../protocol/README.md)。
 
 ## 准备 Apple Developer 账号
 
 1. 在 Identifiers 为 `com.orbipin.app` 启用 Sign in with Apple、App Groups 和 Push Notifications。为 `com.orbipin.app.widgets` 启用 App Groups 和 Push Notifications，两个目标都关联 `group.com.orbipin.app`。
-2. 如果也签发 Mac 版，把 `com.orbipin.mac` 的 Sign in with Apple 与 iOS 主 App 分组，确保同一账号对应相同身份。Mac 和 `com.orbipin.mac.widgets` 也加入同一 App Group。仅 iOS 目标参与下述发布。
+2. 在 Apple 芯片 Mac 上验收时，使用 iOS/iPadOS 构建，检查登录、卡片同步与离线交互。
 3. 在 App Store Connect 创建与主 App 匹配的应用记录。配置服务端允许的 Apple 客户端 ID、Sign in with Apple 撤销凭据与 APNs 生产凭据。TestFlight 走生产推送。登录授权密钥和推送密钥均留在服务端。
 4. 本机发布时，在 Xcode → Settings → Accounts 登录有分发权限的团队账号。GitHub Actions 使用下文的手动签名流程。
 5. 在真机验证首次登录、另一台设备登录、移除设备、注销、重新登录、删除账号，并在实际锁屏与桌面检查活动和推送。模拟器构建和单元测试无法替代这些验证。
@@ -95,7 +104,7 @@ python3 -B apple/scripts/local_release.py 1.0 2 --upload
 
 ### GitHub Actions 自动测试与手动发布
 
-[CI](../.github/workflows/ci.yml) 和 [预览工具检查](../.github/workflows/preview.yml) 在创建或更新 PR 以及推送到 `main` 时按变更路径运行。开发分支可以先开草稿 PR 获取检查结果。只更新服务端时，主仓 `main` 在服务端测试和密钥扫描通过后自动部署 API，无需编译或上传客户端。修改 Apple 客户端代码后，PR 和手动上传都必须通过 iOS 和 macOS 测试。合入主干后，[Apple 检查](../.github/workflows/apple-checks.yml) 独立运行，不占用服务端部署队列。发布脚本和商店资料的离线检查在 Linux 上运行。即使同一提交同时修改了服务端和客户端，推送也不会发包。
+[CI](../.github/workflows/ci.yml) 和 [预览工具检查](../.github/workflows/preview.yml) 在创建或更新 PR 以及推送到 `main` 时按变更路径运行。开发分支可以先开草稿 PR 获取检查结果。只更新服务端时，主仓 `main` 在服务端测试和密钥扫描通过后自动部署 API，无需编译或上传客户端。修改 Apple 客户端代码后，PR 和手动上传都必须通过 iOS 和离线渲染器测试。合入主干后，[Apple 检查](../.github/workflows/apple-checks.yml) 独立运行，不占用服务端部署队列。发布脚本和商店资料的离线检查在 Linux 上运行。即使同一提交同时修改了服务端和客户端，推送也不会发包。
 
 只有在 `oines/orbipin` 的 `main` 手动运行 [iOS release](../.github/workflows/apple-release.yml) 才能通过 GitHub Actions 上传或晋升构建。
 
@@ -151,4 +160,4 @@ iOS App 仅使用系统提供的加密功能，`ITSAppUsesNonExemptEncryption` �
 
 ## 本地上传后的内测核对
 
-本机已通过 Xcode 账号上传时，运行 iOS release，选 `destination=testflight`、`verify_only=true` 并填写对应版本和构建号。该路径只查询 Apple 处理状态、外测资格和 OrbiPin Internal 组分配，不重复签名、上传或外发。Xcode 自动管理的分发描述文件不能用于手动签名。三个系统模块默认开启，CI 手动签名需要对应的 App Store Connect 描述文件同时包含 HomeKit、WeatherKit、HealthKit。
+本机已通过 Xcode 账号上传时，运行 iOS release，选 `destination=testflight`、`verify_only=true` 并填写对应版本和构建号。该路径只查询 Apple 处理状态、外测资格和 OrbiPin Internal 组分配，不重复签名、上传或外发。Xcode 自动管理的分发描述文件不能用于手动签名。

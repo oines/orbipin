@@ -70,8 +70,8 @@ func reconcileTriggers(tx *transaction, programID string, desired []TriggerSpec,
 			return err
 		}
 	}
-	// Removing a trigger prevents new firings. Work already accepted by the
-	// queue (including retries) is independent of the trigger's lifetime.
+	// Removing a trigger prevents new firings. Queued surface taps also
+	// verify that their original trigger still exists before they run.
 	for _, ids := range existing {
 		for _, id := range ids {
 			if _, err := tx.Exec("DELETE FROM triggers WHERE program_id = ? AND id = ?", programID, id); err != nil {

@@ -42,17 +42,12 @@ func (s *Service) SubmitAction(deviceID string, req ActionRequest) (model.Event,
 	if err != nil {
 		return model.Event{}, nil, false, err
 	}
-	// An independent widget can signal only its linked writer. Old taps
-	// must never be delivered to a newly linked automation.
-	target := sf.ProgramID
-	if w := sf.LocalWidget; w != nil {
-		if req.WidgetVersion != sf.Version || w.AutomationID == "" || (&WidgetInput{LocalWidgetDefinition: *w}).RequiresOfflineWidget() {
-			return model.Event{}, nil, false, apperr.Conflict("widget_changed", "refresh widget before sending a cloud action")
-		}
-		target = &w.AutomationID
-	} else if req.WidgetVersion != 0 {
-		return model.Event{}, nil, false, apperr.Conflict("widget_changed", "widget is unavailable")
+	// A local tap belongs only on its device. Reject stale clients before
+	// recording an event, especially its potentially private parameters.
+	if sf.Script != "" || sf.LegacyWidget || req.WidgetVersion != 0 {
+		return model.Event{}, nil, false, apperr.Conflict("local_action", "this action cannot be submitted to the server")
 	}
+	target := sf.ProgramID
 	var origin *string
 	if deviceID != "" {
 		origin = &deviceID
@@ -76,9 +71,6 @@ func (s *Service) SubmitAction(deviceID string, req ActionRequest) (model.Event,
 		triggers, err := s.Store.ActionTriggers(target, req.ActionID)
 		if err != nil {
 			return evt, nil, false, err
-		}
-		if sf.LocalWidget != nil && len(triggers) == 0 {
-			return evt, nil, false, apperr.Conflict("action_unavailable", "no enabled automation trigger for this action")
 		}
 		for _, t := range triggers {
 			payload := mustJSON(map[string]any{
@@ -132,6 +124,9 @@ func (s *Service) HandleWebhook(key string, body json.RawMessage, contentType st
 }
 
 func queueError(err error) error {
+	if errors.Is(err, store.ErrProgramChanged) {
+		return apperr.Conflict("action_changed", "the action changed before it could be queued")
+	}
 	if errors.Is(err, store.ErrQueueFull) {
 		return apperr.New(429, "queue_full", err.Error())
 	}

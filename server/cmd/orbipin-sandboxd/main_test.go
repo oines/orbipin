@@ -25,6 +25,12 @@ func TestWorkerFixture(t *testing.T) {
 		return
 	}
 	mode := os.Getenv("ORBIPIN_TEST_MODE")
+	if base, first := strings.CutPrefix(mode, "first-"); first {
+		mode = ""
+		if id == "1" {
+			mode = base
+		}
+	}
 	if mode == "hang-at-start" {
 		io.Copy(io.Discard, os.Stdin)
 		os.Exit(2)
@@ -66,6 +72,11 @@ type fixture struct {
 
 func start(t *testing.T, mode string, startup, execution time.Duration) *fixture {
 	t.Helper()
+	return startWithGroups(t, mode, startup, execution, nil)
+}
+
+func startWithGroups(t *testing.T, mode string, startup, execution time.Duration, groups func() (slotGroup, error)) *fixture {
+	t.Helper()
 	// t.TempDir() can exceed the Unix socket path limit on macOS.
 	dir, err := os.MkdirTemp("", "op-")
 	if err != nil {
@@ -80,9 +91,18 @@ func start(t *testing.T, mode string, startup, execution time.Duration) *fixture
 	f := &fixture{addr: l.Addr(), cancel: cancel, done: make(chan struct{})}
 	var mu sync.Mutex
 	s := supervisor{
-		command: func(ctx context.Context) *exec.Cmd {
+		state:    dir,
+		newGroup: groups,
+		command: func(ctx context.Context, root string) *exec.Cmd {
 			mu.Lock()
 			defer mu.Unlock()
+			if groups != nil {
+				// Mimic the runsc files left behind after a forced exit.
+				err := os.WriteFile(filepath.Join(root, "container.state"), nil, 0600)
+				if err != nil {
+					t.Error(err)
+				}
+			}
 			cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestWorkerFixture$")
 			cmd.Env = []string{"GORACE=atexit_sleep_ms=0", "ORBIPIN_TEST_MODE=" + mode,
 				fmt.Sprintf("ORBIPIN_TEST_GUEST=%d", len(f.cmds)+1)}
@@ -98,6 +118,11 @@ func start(t *testing.T, mode string, startup, execution time.Duration) *fixture
 	t.Cleanup(func() {
 		cancel()
 		f.wait(t)
+		if groups != nil && errors.Is(f.err, context.Canceled) {
+			if remaining, err := os.ReadDir(dir); err != nil || len(remaining) != 0 {
+				t.Errorf("worker state leaked after successful cleanup: %v, %v", remaining, err)
+			}
+		}
 		for _, cmd := range f.cmds {
 			if cmd.Process != nil && cmd.ProcessState == nil {
 				t.Error("child was not reaped")

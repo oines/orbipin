@@ -76,8 +76,14 @@ echo 'export function run() { orbipin.notify({key:"build-42",title:"构建完成
 
 本机版本在进程内运行，未启用生产环境的 gVisor 系统隔离。只用它检查可信来源的代码，使用脱敏样本。不要把令牌或私密链接放进 fixture、脚本或预览输出。检查通过只表示本次输入能运行并发布有效结构，外部接口、真实授权与 Apple 设备显示仍需分别验证。
 
-## 本地小组件与 View v3
+## 本地交互
 
-使用 `orbipin-preview --widget widget.json --fixture steps.json --out draft-05` 模拟初始状态和每次点按后的各尺寸视图。可分别模拟 HTTP、系统操作及自动化写入。用 `images/manifest.json` 排查文字截断、尺寸和近似渲染项。完整输入、示例和能力边界见[离线预览说明](../../../skills/references/preview.md)。
+从仓库根目录预览[计数器](../../../skills/examples/counter.json)与[连续操作](../../../skills/examples/counter-actions.json)。
 
-本地小组件脚本上限 32 KiB，JS 内存上限 8 MiB，每轮渲染或动作执行限时 1 秒，整次模拟限时 8 秒。每次点按最多调用 12 次模拟操作。带 `--widget` 时，检查器会逐步核对渲染结果与[小组件权限声明](../../../skills/references/widgets.md#permissions-and-destinations)。单独输入 View v3 快照时，没有权限清单可供比对，只检查链接和图片地址格式。
+```sh
+bin/orbipin-preview --fixture skills/examples/counter-actions.json --out draft-05 skills/examples/counter.json
+```
+
+输入为含 `key`、`title`、`script` 和可选 `data` 的单个 Surface 创建请求。工具从初始状态生成一份完整的 View 文档。此后每次根据当前布局选中控件，执行同步的 `onAction` 和 `render`，再校验下一份文档。输出中的 `steps` 记录各步状态。查看 `images/manifest.json` 和每步的各尺寸 PNG，确认计数依次为 5、6、7、0。
+
+脚本上限 32 KiB，配置和本机状态分别为 64 KiB。每次计算使用独立的 8 MiB 解释器，限时 1 秒。一次模拟至多 12 次点按，总限时 8 秒。详见[预览说明](../../../skills/references/preview.md)。

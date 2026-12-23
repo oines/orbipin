@@ -131,9 +131,7 @@ struct AutomationPage<Value, Content: View>: View {
         } message: {
             Text(verbatim: request.alert ?? "")
         }
-        #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
-        #endif
     }
 }
 

@@ -35,10 +35,13 @@ final class StoreScreens: XCTestCase {
             attachment.lifetime = .keepAlways
             add(attachment)
         }
+        XCTAssertTrue(element("welcome.examples").waitForExistence(timeout: 8))
+        XCTAssertFalse(element("welcome.permissions").exists)
         tap("welcome.examples")
         XCTAssertTrue(element("example.focus.start").waitForExistence(timeout: 8))
         XCTAssertEqual(element("example.focus.start").label, zh ? "开始" : "Start")
         XCTAssertFalse(element("example.install.focus").exists)
+        XCTAssertTrue(element("example.login.focus").exists)
         capture("01-examples")
 
         tap("example.focus.start")
@@ -70,7 +73,8 @@ final class StoreScreens: XCTestCase {
         tap("preview.display")
         XCTAssertFalse(element(zh ? "灵动岛" : "Dynamic Island").exists)
         XCTAssertFalse(element(zh ? "实时活动" : "Live Activity").exists)
-        tap(zh ? "App 内详情" : "In-App Details")
+        tap(zh ? "桌面小组件" : "Home Screen widget")
+        tap(zh ? "大号" : "Large")
         XCTAssertTrue(app.staticTexts[zh ? "今日词表" : "Today’s words"].waitForExistence(timeout: 5))
         let dark = zh ? "深色" : "Dark"
         tap(dark)

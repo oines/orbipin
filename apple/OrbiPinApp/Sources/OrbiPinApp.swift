@@ -35,9 +35,6 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     ) -> Bool {
         UNUserNotificationCenter.current().delegate = self
         RequestNotifications.register()
-        WidgetRuntime.native = { operation, params, widgetID in
-            try await NativeOperations().executeLocal(type: operation, params: params, widgetID: widgetID)
-        }
         model.observeActivityTokens()
         return true
     }

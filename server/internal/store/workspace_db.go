@@ -57,7 +57,13 @@ func (db workspaceDB) begin(write bool) (*transaction, error) {
 }
 
 func (db workspaceDB) beginContext(ctx context.Context, write bool) (*transaction, error) {
-	tx, err := db.pool.BeginTx(ctx, nil)
+	var opts *sql.TxOptions
+	if db.scope != "" && !write {
+		// Readers may assemble one response from several queries. Bind the
+		// workspace and all subsequent reads to the same committed snapshot.
+		opts = &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead}
+	}
+	tx, err := db.pool.BeginTx(ctx, opts)
 	if err != nil {
 		return nil, err
 	}
