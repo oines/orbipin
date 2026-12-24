@@ -1,5 +1,7 @@
 import AppKit
 import OrbiPinCore
+import OrbiPinUI
+import SwiftUI
 import XCTest
 @testable import OrbiPinRender
 
@@ -95,6 +97,130 @@ final class RenderTests: XCTestCase {
         XCTAssertTrue((63...80).contains(frame.width - right), "trailing glyph at " + String(right))
         let lock = try XCTUnwrap(output.images.first { $0.variant == "lockScreen" })
         XCTAssertEqual(lock.height, 128)
+    }
+
+    @MainActor
+    func testCompactMacOSLiveActivityRetainsAllRowsIn300x80PopoverAndHugsContentOnIPhone() throws {
+        // Reproduce a 3-row course Live Activity: muted status header, bold course title + timer,
+        // and a distinctive 3rd row marker (classroom badge). On macOS menu bar (~300x80pt),
+        // progressive tightening must keep all 3 rows instead of collapsing to the 2-row summary.
+        let json = #"""
+        {"title":"AI大模型","presentations":["live_activity"],"view":{"version":2,
+          "root":{"type":"vstack","gap":8,"children":[
+            {"type":"hstack","gap":6,"children":[
+              {"type":"symbol","name":"graduationcap.fill","size":"small","color":"brand"},
+              {"type":"text","text":"上课中","style":"caption","color":"muted"},
+              {"type":"spacer"},
+              {"type":"text","text":"15:30 下课","style":"caption","color":"muted"}
+            ]},
+            {"type":"hstack","gap":10,"children":[
+              {"type":"text","text":"AI大模型","style":"title","weight":"bold"},
+              {"type":"timer","target":"2030-01-01T00:00:00Z","style":"title","color":"brand"}
+            ]},
+            {"type":"hstack","gap":6,"children":[
+              {"type":"shape","kind":"capsule","color":"danger","frame":{"width":44,"height":18}},
+              {"type":"badge","text":"综-308","tone":"brand"}
+            ]}
+          ]}}}
+        """#
+        let card = try XCTUnwrap(PreviewInput.decode(Data(json.utf8)).first)
+        let surface = card.primary
+
+        let macPopover = OrbiPinFittingView(
+            document: surface.view,
+            variant: .lockScreen,
+            title: surface.title,
+            surfaceId: surface.id,
+            interaction: .none,
+            context: .liveActivity,
+            contentInsets: OrbiActivityLayout.lockInsets
+        )
+        .frame(width: 300, height: 80, alignment: .leading)
+        .background(Color.black)
+        .environment(\.colorScheme, .dark)
+        .environment(\.orbiPreview, true)
+
+        let macRenderer = ImageRenderer(content: macPopover.environment(\.displayScale, 2))
+        macRenderer.scale = 2
+        let macCG = try XCTUnwrap(macRenderer.cgImage)
+        XCTAssertEqual(macCG.width, 600)
+        XCTAssertEqual(macCG.height, 160)
+        let macBitmap = NSBitmapImageRep(cgImage: macCG)
+        let hasThirdRowMarker = stride(from: 20, to: 180, by: 4).contains { x in
+            stride(from: 90, to: 156, by: 4).contains { y in
+                guard let pixel = macBitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { return false }
+                return pixel.alphaComponent > 0.9 && pixel.redComponent > pixel.greenComponent + 0.3
+            }
+        }
+        XCTAssertTrue(hasThirdRowMarker, "300x80 Live Activity dropped the 3rd row instead of tightening")
+
+        // Verify flexible iPhone Lock Screen presentation still hugs its content (not stretched to 160pt).
+        let iphoneLock = OrbiPinFittingView(
+            document: surface.view,
+            variant: .lockScreen,
+            title: surface.title,
+            surfaceId: surface.id,
+            interaction: .none,
+            context: .liveActivity,
+            contentInsets: OrbiActivityLayout.lockInsets
+        )
+        .frame(width: 366, alignment: .leading)
+        .frame(maxHeight: 160)
+        .fixedSize(horizontal: false, vertical: true)
+        .background(Color.black)
+        .environment(\.colorScheme, .dark)
+        .environment(\.orbiPreview, true)
+
+        let iphoneRenderer = ImageRenderer(content: iphoneLock.environment(\.displayScale, 2))
+        iphoneRenderer.scale = 2
+        let iphoneCG = try XCTUnwrap(iphoneRenderer.cgImage)
+        XCTAssertLessThan(iphoneCG.height, 260, "iPhone Lock Screen Live Activity unexpectedly stretched toward 160pt")
+
+        // Verify an oversized 7-row Live Activity falls back to wideSummary preserving
+        // the real title and badge inside 300x80 instead of a muted eyebrow-only summary.
+        let oversizedJSON = #"""
+        {"title":"AI大模型","presentations":["live_activity"],"view":{"version":2,
+          "root":{"type":"vstack","gap":8,"children":[
+            {"type":"hstack","gap":6,"children":[
+              {"type":"symbol","name":"graduationcap.fill","size":"small","color":"brand"},
+              {"type":"text","text":"上课中","style":"caption","color":"muted"},
+              {"type":"spacer"},
+              {"type":"text","text":"15:30 下课","style":"caption","color":"muted"}
+            ]},
+            {"type":"text","text":"AI大模型","style":"title","weight":"bold"},
+            {"type":"timer","target":"2030-01-01T00:00:00Z","style":"title","color":"brand"},
+            {"type":"text","text":"第 3 行附加说明","style":"body","frame":{"height":26}},
+            {"type":"text","text":"第 4 行附加说明","style":"body","frame":{"height":26}},
+            {"type":"text","text":"第 5 行附加说明","style":"body","frame":{"height":26}},
+            {"type":"badge","text":"综-308","tone":"danger"}
+          ]}}}
+        """#
+        let oversizedCard = try XCTUnwrap(PreviewInput.decode(Data(oversizedJSON.utf8)).first)
+        let oversizedPopover = OrbiPinFittingView(
+            document: oversizedCard.primary.view,
+            variant: .lockScreen,
+            title: oversizedCard.primary.title,
+            surfaceId: oversizedCard.primary.id,
+            interaction: .none,
+            context: .liveActivity,
+            contentInsets: OrbiActivityLayout.lockInsets
+        )
+        .frame(width: 300, height: 80, alignment: .leading)
+        .background(Color.black)
+        .environment(\.colorScheme, .dark)
+        .environment(\.orbiPreview, true)
+
+        let oversizedRenderer = ImageRenderer(content: oversizedPopover.environment(\.displayScale, 2))
+        oversizedRenderer.scale = 2
+        let oversizedCG = try XCTUnwrap(oversizedRenderer.cgImage)
+        let oversizedBitmap = NSBitmapImageRep(cgImage: oversizedCG)
+        let hasBadgeInFallback = stride(from: 20, to: 200, by: 4).contains { x in
+            stride(from: 70, to: 152, by: 4).contains { y in
+                guard let pixel = oversizedBitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { return false }
+                return pixel.alphaComponent > 0.9 && pixel.redComponent > pixel.greenComponent + 0.12
+            }
+        }
+        XCTAssertTrue(hasBadgeInFallback, "Oversized Live Activity wideSummary lost the badge")
     }
 
     func testRejectInvalidInputs() {

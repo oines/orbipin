@@ -16,6 +16,7 @@ struct NodeRenderEnvironment {
     let interaction: OrbiPinInteraction
     let capabilities: OrbiViewCapabilities
     let context: OrbiRenderContext
+    let compactChrome: Bool
 }
 
 struct NodeView: View {
@@ -188,12 +189,13 @@ struct NodeView: View {
 
     private func textView(_ text: TextNode) -> some View {
         let lineLimit = env.capabilities.singleLine ? 1 : text.resolvedMaxLines
+        let minScale: CGFloat = reflow ? 1 : (env.context == .app ? 0.9 : (env.compactChrome ? 0.75 : 0.8))
         return Text(text.text)
             .font(OrbiTypography.font(style: displayStyle(text), weight: text.weight, design: text.design))
             .foregroundStyle(paletteColor(text.resolvedColor))
             .multilineTextAlignment(OrbiTypography.textAlignment(text.resolvedAlign))
             .lineLimit(reflow ? nil : lineLimit)
-            .minimumScaleFactor(reflow ? 1 : (env.context == .app ? 0.9 : 0.8))
+            .minimumScaleFactor(minScale)
     }
 
     private func displayStyle(_ text: TextNode) -> OrbiPinCore.TextStyle {
@@ -387,7 +389,7 @@ struct NodeView: View {
                     .fill(color)
             }
         }
-        .frame(height: hasExplicitHeight ? nil : 24)
+        .frame(height: hasExplicitHeight ? nil : (env.compactChrome ? 18 : 24))
         .frame(maxWidth: .infinity)
         .accessibilityHidden(true)
     }
@@ -401,8 +403,8 @@ struct NodeView: View {
             .font(.system(.caption, design: .default, weight: .medium))
             .lineLimit(reflow ? nil : 1)
             .foregroundStyle(tone == .neutral ? env.palette.text : tint)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
+            .padding(.horizontal, env.compactChrome ? 6 : 8)
+            .padding(.vertical, env.compactChrome ? 1.5 : 3)
             .background(tint.opacity(0.15), in: Capsule())
     }
 
@@ -412,6 +414,7 @@ struct NodeView: View {
     private func buttonView(_ node: ButtonNode) -> some View {
         if env.capabilities.interactive, let builder = env.interaction.button {
             builder(node, env.surfaceId)
+                .controlSize(env.compactChrome ? .small : .regular)
                 .disabled(node.isDisabled)
                 .opacity(node.isDisabled ? 0.45 : 1)
         } else if preview {
@@ -419,13 +422,14 @@ struct NodeView: View {
             let plain = node.resolvedStyle == .plain
             OrbiPinButtonLabel(node: node, palette: env.palette)
                 .foregroundStyle(primary ? Color.white : env.palette.brand)
-                .padding(.horizontal, plain ? 0 : 12)
-                .padding(.vertical, plain ? 0 : 6)
+                .padding(.horizontal, plain ? 0 : (env.compactChrome ? 10 : 12))
+                .padding(.vertical, plain ? 0 : (env.compactChrome ? 4 : 6))
                 .background(env.palette.brand.opacity(primary ? 1 : (plain ? 0 : 0.13)), in: Capsule())
                 .opacity(node.isDisabled ? 0.45 : 1)
         } else {
             OrbiPinButtonLabel(node: node, palette: env.palette)
                 .orbiButtonStyle(node.resolvedStyle, palette: env.palette)
+                .controlSize(env.compactChrome ? .small : .regular)
                 .opacity(node.isDisabled ? 0.45 : 1)
                 .allowsHitTesting(false)
         }
@@ -435,6 +439,7 @@ struct NodeView: View {
     private func toggleView(_ node: ToggleNode) -> some View {
         if env.capabilities.interactive, let builder = env.interaction.toggle {
             builder(node, env.surfaceId)
+                .controlSize(env.compactChrome ? .small : .regular)
         } else if preview {
             HStack(spacing: 8) {
                 OrbiPinToggleLabel(node: node, palette: env.palette)
@@ -449,6 +454,7 @@ struct NodeView: View {
                 OrbiPinToggleLabel(node: node, palette: env.palette)
             }
             .toggleStyle(.switch)
+            .controlSize(env.compactChrome ? .small : .regular)
             .tint(env.palette.brand)
             .allowsHitTesting(false)
         }
@@ -483,8 +489,8 @@ struct NodeView: View {
         }
         .font(.system(.subheadline, design: .default, weight: .medium))
         .foregroundStyle(primary ? Color.white : active ? env.palette.brand : env.palette.muted)
-        .padding(.horizontal, bordered ? 12 : 0)
-        .padding(.vertical, bordered ? 6 : 0)
+        .padding(.horizontal, bordered ? (env.compactChrome ? 10 : 12) : 0)
+        .padding(.vertical, bordered ? (env.compactChrome ? 3 : 6) : 0)
         .background(env.palette.brand.opacity(primary ? 1 : bordered ? 0.13 : 0), in: Capsule())
     }
 
