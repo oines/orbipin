@@ -228,6 +228,100 @@ final class CardTests: XCTestCase {
         XCTAssertNil(explicit.compactNode(for: .islandCompactTrailing))
     }
 
+    func testCompactSummaryPrioritizesMainTitleOverMutedEyebrowAndKeepsBadgeInWideSummary() throws {
+        let root = ViewNode(kind: .vstack(VStackNode(gap: 8, children: [
+            ViewNode(kind: .hstack(HStackNode(gap: 6, children: [
+                ViewNode(kind: .symbol(SymbolNode(name: "graduationcap.fill", size: .small, color: .brand))),
+                ViewNode(kind: .text(TextNode(text: "上课中", style: .caption, color: .muted))),
+                ViewNode(kind: .spacer(SpacerNode())),
+                ViewNode(kind: .text(TextNode(text: "15:30 下课", style: .caption, color: .muted))),
+            ]))),
+            ViewNode(kind: .hstack(HStackNode(gap: 10, children: [
+                ViewNode(kind: .text(TextNode(text: "AI大模型", style: .title, weight: .bold))),
+                ViewNode(kind: .timer(TimerNode(target: "2030-01-01T00:00:00Z", style: .title, color: .brand))),
+            ]))),
+            ViewNode(kind: .badge(BadgeNode(text: "综-308", tone: .brand))),
+        ])))
+
+        let compact = CompactLayout(root)
+        let summary = compact.summary(title: "AI大模型", includeControl: true)
+        guard case .text(let heading) = summary.kind.children.first?.kind else {
+            return XCTFail("Missing summary heading")
+        }
+        XCTAssertEqual(heading.text, "AI大模型")
+        XCTAssertNotEqual(heading.resolvedColor, .muted)
+        guard case .timer = summary.kind.children.last?.kind else {
+            return XCTFail("Expected live timer in summary")
+        }
+
+        let wide = compact.wideSummary(title: "AI大模型", includeControl: true)
+        XCTAssertEqual(wide.kind.children.count, 2)
+        let topRow = wide.kind.children[0].kind.children
+        let bottomRow = wide.kind.children[1].kind.children
+        XCTAssertTrue(topRow.contains {
+            if case .symbol(let symbol) = $0.kind { return symbol.name == "graduationcap.fill" && symbol.color == .brand }
+            return false
+        })
+        XCTAssertTrue(topRow.contains {
+            if case .text(let text) = $0.kind { return text.text == "AI大模型" }
+            return false
+        })
+        XCTAssertTrue(topRow.contains {
+            if case .timer = $0.kind { return true }
+            return false
+        })
+        XCTAssertTrue(bottomRow.contains {
+            if case .badge(let badge) = $0.kind { return badge.text == "综-308" }
+            return false
+        })
+
+        // When every text node in the body is muted, prefer the surface title as heading.
+        let mutedOnly = ViewNode(kind: .vstack(VStackNode(children: [
+            ViewNode(kind: .text(TextNode(text: "上课中", style: .caption, color: .muted))),
+            ViewNode(kind: .text(TextNode(text: "15:30 下课", style: .caption, color: .muted))),
+        ])))
+        let mutedSummary = CompactLayout(mutedOnly).summary(title: "AI大模型", includeControl: false)
+        guard case .text(let promoted) = mutedSummary.kind.children.first?.kind else {
+            return XCTFail("Missing promoted heading")
+        }
+        XCTAssertEqual(promoted.text, "AI大模型")
+    }
+
+    func testFittingCandidatesProgressivelyTightenFlexibleAndFixedLayouts() throws {
+        let root = ViewNode(kind: .vstack(VStackNode(gap: 8, children: [
+            ViewNode(kind: .symbol(SymbolNode(name: "graduationcap.fill", size: .medium, color: .brand))),
+            ViewNode(kind: .text(TextNode(text: "AI大模型", style: .title, weight: .bold))),
+            ViewNode(kind: .text(TextNode(text: "教室通知", style: .headline))),
+            ViewNode(kind: .timer(TimerNode(target: "2030-01-01T00:00:00Z", style: .title, color: .brand))),
+        ])))
+
+        let flexible = CompactLayout.fittingCandidates(root, width: nil, allowTightening: true, compactHeight: true)
+        XCTAssertEqual(flexible.first, FittingCandidate(node: root, insetScale: 1, compactChrome: false))
+        XCTAssertGreaterThanOrEqual(flexible.count, 5)
+        XCTAssertTrue(flexible.contains { !$0.compactChrome && $0.insetScale < 1 })
+        let stepped = try XCTUnwrap(flexible.first { $0.compactChrome })
+        guard case .text(let steppedTitle) = stepped.node.kind.children[1].kind,
+              case .text(let steppedHeadline) = stepped.node.kind.children[2].kind,
+              case .symbol(let steppedSymbol) = stepped.node.kind.children[0].kind else {
+            return XCTFail("Missing stepped nodes")
+        }
+        XCTAssertEqual(steppedTitle.style, .headline)
+        XCTAssertEqual(steppedHeadline.style, .subheadline)
+        XCTAssertEqual(steppedHeadline.weight, .semibold)
+        XCTAssertEqual(steppedSymbol.size, .small)
+
+        let last = try XCTUnwrap(flexible.last)
+        guard case .text(let cappedTitle) = last.node.kind.children[1].kind else {
+            return XCTFail("Missing capped title")
+        }
+        XCTAssertEqual(cappedTitle.maxLines, 1)
+
+        XCTAssertEqual(
+            CompactLayout.fittingCandidates(root, width: nil, allowTightening: false, compactHeight: true),
+            [FittingCandidate(node: root, insetScale: 1, compactChrome: false)]
+        )
+    }
+
     func testViewRejectsRootConditionsEvenWhenTrue() {
         let root = #"{"version":2,"data":{"visible":true},"root":{"type":"text","text":"x","when":{"ref":"visible"}}}"#
         let variant = #"{"version":2,"data":{"visible":true},"root":{"type":"text","text":"x"},"variants":{"widgetSmall":{"type":"text","text":"x","when":{"ref":"visible"}}}}"#

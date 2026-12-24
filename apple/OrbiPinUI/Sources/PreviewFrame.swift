@@ -14,6 +14,12 @@ public enum OrbiActivityLayout {
     public static let expandedVertical: CGFloat = 16
     public static let lockHorizontal: CGFloat = 16
     public static let lockVertical: CGFloat = 12
+    public static let lockInsets = EdgeInsets(
+        top: lockVertical,
+        leading: lockHorizontal,
+        bottom: lockVertical,
+        trailing: lockHorizontal
+    )
     static let expandedCenter: CGFloat = 134
     static let cameraHeight: CGFloat = 22
 }
@@ -138,8 +144,8 @@ public struct PreviewFrame: View {
 
     private var frame: some View {
         content
-            .padding(.horizontal, size.horizontal)
-            .padding(.vertical, size.padding)
+            .padding(.horizontal, size.variant == .lockScreen ? 0 : size.horizontal)
+            .padding(.vertical, size.variant == .lockScreen ? 0 : size.padding)
             .frame(width: size.width)
             .frame(minHeight: size.minimumHeight, maxHeight: size.height)
             .fixedSize(horizontal: false, vertical: true)
@@ -191,7 +197,8 @@ public struct PreviewFrame: View {
                   systemImage: OrbiSymbol.name(surface.cardSymbol, fallback: "rectangle.stack"))
                 .lineLimit(1)
         case .lockScreen:
-            render(.lockScreen)
+            render(.lockScreen, contentInsets: OrbiActivityLayout.lockInsets)
+                .frame(maxWidth: .infinity, alignment: .leading)
         case .islandMinimal, .lockScreenCircular, .menuBar:
             render(size.variant)
         default:
@@ -200,9 +207,10 @@ public struct PreviewFrame: View {
         }
     }
 
-    private func render(_ variant: ViewVariant) -> some View {
+    private func render(_ variant: ViewVariant, contentInsets: EdgeInsets = EdgeInsets()) -> some View {
         OrbiPinFittingView(document: surface.view, variant: variant,
                            title: surface.cardTitle ?? surface.title, surfaceId: surface.id,
-                           interaction: interaction ?? .none, context: family.context)
+                           interaction: interaction ?? .none, context: family.context,
+                           contentInsets: contentInsets)
     }
 }

@@ -28,6 +28,7 @@ public struct OrbiPinView: View {
     private let interaction: OrbiPinInteraction
     private let capabilities: OrbiViewCapabilities
     private let context: OrbiRenderContext
+    private let compactChrome: Bool
 
     public init(
         document: ViewDocument,
@@ -36,7 +37,8 @@ public struct OrbiPinView: View {
         palette: OrbiPalette = .standard,
         interaction: OrbiPinInteraction = .none,
         context: OrbiRenderContext = .widget,
-        capabilities: OrbiViewCapabilities? = nil
+        capabilities: OrbiViewCapabilities? = nil,
+        compactChrome: Bool = false
     ) {
         self.node = document.node(for: variant)
         self.variant = variant
@@ -45,6 +47,7 @@ public struct OrbiPinView: View {
         self.interaction = interaction
         self.context = context
         self.capabilities = capabilities ?? .capabilities(for: variant, context: context)
+        self.compactChrome = compactChrome
     }
 
     public init(
@@ -54,7 +57,8 @@ public struct OrbiPinView: View {
         palette: OrbiPalette = .standard,
         interaction: OrbiPinInteraction = .none,
         context: OrbiRenderContext = .widget,
-        capabilities: OrbiViewCapabilities? = nil
+        capabilities: OrbiViewCapabilities? = nil,
+        compactChrome: Bool = false
     ) {
         self.node = node
         self.variant = variant
@@ -63,6 +67,7 @@ public struct OrbiPinView: View {
         self.interaction = interaction
         self.context = context
         self.capabilities = capabilities ?? .capabilities(for: variant, context: context)
+        self.compactChrome = compactChrome
     }
 
     public var body: some View {
@@ -76,7 +81,8 @@ public struct OrbiPinView: View {
                         palette: palette,
                         interaction: interaction,
                         capabilities: capabilities,
-                        context: context
+                        context: context,
+                        compactChrome: compactChrome
                     )
                 )
             } else {
